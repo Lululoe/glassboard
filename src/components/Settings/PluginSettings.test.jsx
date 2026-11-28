@@ -68,10 +68,10 @@ describe('PluginSettings', () => {
             [{ id: 'vacuum', services: ['vacuum'], builtIn: true }, { id: 'core', services: ['weather'], builtIn: true }, { id: 'extra', services: [], builtIn: false }],
         );
         expect(rows).toEqual([
-            { id: 'vacuum', name: 'Vacuum', builtIn: true, cards: ['vacuum'], services: ['vacuum'], external: false, source: null },
-            { id: 'spacer', name: 'Empty Space', builtIn: true, cards: ['spacer'], services: [], external: false },
-            { id: 'core', name: 'Core', builtIn: true, cards: [], services: ['weather'], external: false, source: null },
-            { id: 'extra', name: 'extra', builtIn: false, cards: [], services: [], external: false, source: null },
+            { id: 'vacuum', name: 'Vacuum', builtIn: true, cards: ['vacuum'], widgets: [], services: ['vacuum'], external: false, source: null },
+            { id: 'spacer', name: 'Empty Space', builtIn: true, cards: ['spacer'], widgets: [], services: [], external: false },
+            { id: 'core', name: 'Core', builtIn: true, cards: [], widgets: [], services: ['weather'], external: false, source: null },
+            { id: 'extra', name: 'extra', builtIn: false, cards: [], widgets: [], services: [], external: false, source: null },
         ]);
     });
 

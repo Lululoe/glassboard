@@ -11,6 +11,8 @@ describe('header settings', () => {
         expect(withArrangement(true, arrangement({ style: 'monochrome' }), true)).toEqual({ style: 'monochrome' });
         expect(withArrangement(undefined, arrangement({ align: 'center', locale: ' de-DE ' }), true)).toEqual({ align: 'center', locale: 'de-DE' });
         expect(withArrangement({ title: 'Hi', align: 'right' }, arrangement(), true)).toEqual({ title: 'Hi' });
+        expect(withArrangement({ scroll: true }, arrangement({ layout: 'stacked', scroll: true }), true)).toEqual({ layout: 'stacked', scroll: true });
+        expect(withArrangement({ scroll: true }, arrangement(), true)).toBe(true);
     });
 
     it('turns the header off for all pages without losing its options', () => {
@@ -23,7 +25,7 @@ describe('header settings', () => {
     it("sets a page's own arrangement, or lets it follow all pages", () => {
         const form = arrangement({ align: 'right' });
         expect(withPageArrangement(undefined, form, { visible: true, ownArrangement: true, globalOn: true }))
-            .toEqual({ align: 'right', layout: 'auto', style: 'colored' });
+            .toEqual({ align: 'right', layout: 'auto', scroll: false, style: 'colored' });
         expect(withPageArrangement({ align: 'right', title: 'Hi' }, form, { visible: true, ownArrangement: false, globalOn: true }))
             .toEqual({ title: 'Hi' });
         expect(withPageArrangement({ align: 'right' }, form, { visible: true, ownArrangement: false, globalOn: true })).toBeUndefined();

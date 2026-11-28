@@ -56,6 +56,52 @@ describe('PageHeader', () => {
         expect(container.querySelector('.page-header')).toHaveClass('ph-align-right', 'is-stacked');
     });
 
+    it('scrolls the widgets in either layout, and wraps them while editing', () => {
+        const widgets = [{ type: 'number', entity_id: 'sensor.a' }];
+        const { container: below } = render(<PageHeader header={headerFor({ layout: 'stacked', scroll: true, widgets })} pageKey="home" />);
+        expect(below.querySelector('.page-header')).toHaveClass('is-stacked', 'is-scroll');
+        const header = headerFor({ layout: 'side-by-side', scroll: true, widgets });
+        const { container, rerender } = render(<PageHeader header={header} pageKey="home" />);
+        expect(container.querySelector('.page-header')).toHaveClass('is-side', 'is-scroll');
+        rerender(<PageHeader header={header} pageKey="home" onEdit={vi.fn()} onMoveWidget={vi.fn()} />);
+        expect(container.querySelector('.page-header')).not.toHaveClass('is-scroll');
+    });
+
+    it("takes an open circle's bounds from their templates, naming only the page, widget and bound", async () => {
+        callService.mockImplementation(async (_service, params) => {
+            if (params.endpoint === 'states') return { 'sensor.t': { state: '20', attributes: {} } };
+            return { text: params.part === 'min' ? ' -4 ' : 'not a number' };
+        });
+        const { container } = render(<PageHeader
+            header={headerFor({ widgets: [{ id: 'g', type: 'gauge', entity_id: 'sensor.t', bounds: true, max: 30, min_template: '{{ low }}', max_template: '{{ high }}' }] })}
+            pageKey="home"
+        />);
+        await waitFor(() => expect(container.querySelector('.ph-s-bound-min')).toHaveTextContent('-4'));
+        // Output that isn't a number leaves the configured bound
+        expect(container.querySelector('.ph-s-bound-max')).toHaveTextContent('30');
+        expect(callService).toHaveBeenCalledWith('homeassistant', { endpoint: 'template', page: 'home', widget: 'g', part: 'min' });
+        expect(callService).toHaveBeenCalledWith('homeassistant', { endpoint: 'template', page: 'home', widget: 'g', part: 'max' });
+    });
+
+    it('shows a widget with a condition template only while the template renders true', async () => {
+        let answer = 'False';
+        callService.mockImplementation(async (_service, params) => (params.endpoint === 'states'
+            ? { 'sensor.t': { state: '20', attributes: {} } }
+            : { text: answer }));
+        const header = headerFor({ widgets: [{ id: 'n', type: 'number', entity_id: 'sensor.t', condition_template: '{{ x }}' }] });
+        const { container, rerender } = render(<PageHeader header={header} pageKey="home" />);
+        // Hidden while it loads and while it renders false
+        expect(container.querySelector('.ph-type-number')).toBeNull();
+        await waitFor(() => expect(callService).toHaveBeenCalledWith('homeassistant', { endpoint: 'template', page: 'home', widget: 'n', part: 'condition' }));
+        expect(container.querySelector('.ph-type-number')).toBeNull();
+        // Edit mode shows it dimmed
+        rerender(<PageHeader header={header} pageKey="home" onEdit={vi.fn()} onMoveWidget={vi.fn()} />);
+        expect(screen.getByRole('button', { name: 'Edit widget 1, hidden by its condition' })).toHaveClass('is-hidden');
+        answer = ' True ';
+        rerender(<PageHeader header={{ ...header, widgets: [...header.widgets] }} pageKey="other" />);
+        await waitFor(() => expect(container.querySelector('.ph-type-number')).not.toBeNull());
+    });
+
     it('asks the server to render a template line by page and line, never sending the template', async () => {
         callService.mockResolvedValue({ text: '21.5 °C inside' });
         render(<PageHeader

@@ -204,6 +204,41 @@ describe('page headers', () => {
         expect(applied.pages[1].pageHeader.subtitle).toEqual({ type: 'template' });
     });
 
+    it("gives open rings the bound templates of their widget in config.yaml, never layout.yaml's", () => {
+        const config = {
+            pageHeader: { widgets: [
+                { type: 'gauge', entity_id: 'sensor.t', min_template: '{{ low }}' },
+                { id: 'hi', type: 'gauge', entity_id: 'sensor.t', max_template: '{{ high }}' },
+            ] },
+            pages: [{ id: 'a', cards: [] }],
+        };
+        const applied = applyLayout(config, {
+            pages: {},
+            pageHeader: { widgets: [
+                { id: 'hi', type: 'gauge', entity_id: 'sensor.t', max: 40, max_template: '{{ evil }}', min_template: '{{ evil }}' },
+                { id: 'widget-0', type: 'gauge', entity_id: 'sensor.t' },
+                { id: 'new', type: 'gauge', entity_id: 'sensor.t', min_template: '{{ evil }}' },
+            ] },
+        });
+        expect(applied.pageHeader.widgets).toEqual([
+            { id: 'hi', type: 'gauge', entity_id: 'sensor.t', max: 40, max_template: '{{ high }}' },
+            { id: 'widget-0', type: 'gauge', entity_id: 'sensor.t', min_template: '{{ low }}' },
+            { id: 'new', type: 'gauge', entity_id: 'sensor.t' },
+        ]);
+    });
+
+    it("gives every widget the condition template of its widget in config.yaml", () => {
+        const config = {
+            pageHeader: { widgets: [{ id: 'n', type: 'number', entity_id: 'sensor.t', condition_template: '{{ c }}', max_template: '{{ m }}', refresh: 15 }] },
+            pages: [{ id: 'a', cards: [] }],
+        };
+        const applied = applyLayout(config, { pages: {}, pageHeader: { widgets: [{ id: 'n', type: 'ring', entity_id: 'sensor.t', condition_template: '{{ evil }}' }] } });
+        // A ring has no bound templates, so only the condition is given back, with how often it updates
+        expect(applied.pageHeader.widgets).toEqual([{ id: 'n', type: 'ring', entity_id: 'sensor.t', condition_template: '{{ c }}', refresh: 15 }]);
+        const own = applyLayout(config, { pages: {}, pageHeader: { widgets: [{ id: 'n', type: 'ring', entity_id: 'sensor.t', refresh: 120 }] } });
+        expect(own.pageHeader.widgets[0].refresh).toBe(120);
+    });
+
     it('drops templates when reading layout.yaml', () => {
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'glassboard-layout-'));
         process.env.LAYOUT_FILE = path.join(dir, 'layout.yaml');

@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * The card types the dashboard knows, filled by plugins. Every card, built in or not, is
- * registered the same way: a plugin's `register` function receives the plugin API and calls
- * `registerCard` for each card type it adds.
+ * The card and page header widget types the dashboard knows, filled by plugins. Every card and
+ * widget, built in or not, is registered the same way: a plugin's `register` function receives
+ * the plugin API and calls `registerCard` for each card type and `registerWidget` for each
+ * widget type it adds.
  *
  * Built-in cards are registered when `src/features/registry.js` is first imported. Later on
  * plugins may be loaded at runtime, so components that list card types read them with
@@ -35,15 +36,54 @@ import { useSyncExternalStore } from 'react';
  */
 
 /**
+ * @typedef {Object} WidgetDefinition
+ * @property {import('react').ComponentType<WidgetProps>} Component - Draws the widget inside its box.
+ * @property {string} name - Name shown when choosing the kind of a widget.
+ * @property {string} [description] - One line about what it shows.
+ * @property {string} icon - Icon for the list of kinds (`lu-` Lucide name or `mdi:` name).
+ * @property {'circle'|'wide'} [shape] - Its box: `circle` (46 × 46 px, the default) or `wide`
+ *   (as wide as three circles). The widget has to fit in it.
+ * @property {boolean} [entities] - It shows the Home Assistant entity in `entity_id` (and
+ *   `entity_id2`), whose states the header fetches for it. True by default; false for a widget
+ *   that fetches its own data. Only widgets with an entity can have a condition.
+ * @property {boolean} [secondEntity] - It can show a second entity, `entity_id2`.
+ * @property {Object} [defaults] - Settings of a newly added widget, besides `id` and `type`.
+ * @property {import('react').ComponentType<{widget: Object, onChange: (widget: Object) => void}>} [Editor]
+ *   - Its own settings, shown in the widget editor under the ones every widget has.
+ */
+
+/**
+ * @typedef {Object} WidgetProps
+ * @property {Object} widget - The widget's settings: `id`, `type`, `entity_id`, `name`, `icon`,
+ *   `color` and its own.
+ * @property {Object|null|undefined} state - The state of `entity_id`, with `icon` when Home
+ *   Assistant has one; undefined while loading or for widgets without entities.
+ * @property {Object|null|undefined} state2 - The state of `entity_id2`.
+ * @property {string} color - The CSS color to draw it in: `currentColor` in a monochrome header.
+ * @property {boolean} monochrome - Whether the header is monochrome.
+ * @property {string} [locale] - Locale for numbers.
+ */
+
+/**
+ * @typedef {Omit<WidgetDefinition, 'Component'> & {plugin: string, shape: 'circle'|'wide', entities: boolean}} WidgetInfo
+ *   What the header and its editor know about a widget type, and the plugin that added it.
+ */
+
+/** Shapes a widget's box can have. */
+export const WIDGET_SHAPES = ['circle', 'wide'];
+
+/**
  * @typedef {Object} PluginApi
  * @property {(type: string, definition: CardDefinition) => void} registerCard - Adds a card type.
+ * @property {(type: string, definition: WidgetDefinition) => void} registerWidget - Adds a page
+ *   header widget type.
  */
 
 /**
  * @typedef {Object} GlassboardPlugin
  * @property {string} id - Unique id, lowercase letters, digits and dashes.
  * @property {string} name - Name of the plugin.
- * @property {(api: PluginApi) => void} register - Registers the plugin's cards.
+ * @property {(api: PluginApi) => void} register - Registers the plugin's cards and widgets.
  */
 
 const TYPE = /^[a-z][a-z0-9_-]*$/;
@@ -51,6 +91,8 @@ const PLUGIN_ID = /^[a-z][a-z0-9-]*$/;
 
 /** @type {Map<string, {Component: CardDefinition['Component'], info: CardInfo}>} */
 const cards = new Map();
+/** @type {Map<string, {Component: WidgetDefinition['Component'], info: WidgetInfo}>} */
+const widgets = new Map();
 /** @type {Map<string, GlassboardPlugin>} */
 const plugins = new Map();
 const listeners = new Set();
@@ -58,6 +100,8 @@ const listeners = new Set();
 const builtIn = new Set();
 /** @type {Object<string, CardInfo>} */
 let snapshot = {};
+/** @type {Object<string, WidgetInfo>} */
+let widgetSnapshot = {};
 /** @type {PluginInfo[]} */
 let pluginSnapshot = [];
 /** Whether plugins from the plugins folder are still loading. */
@@ -91,8 +135,8 @@ export function recordPluginFailure(id, error, name) {
 }
 
 /**
- * Takes a plugin and its card types away, as when it is removed in the settings window.
- * Cards of those types then show that their plugin isn't installed.
+ * Takes a plugin and its card and widget types away, as when it is removed in the settings
+ * window. Cards and widgets of those types then show that their plugin isn't installed.
  * @param {string} id - The plugin.
  * @returns {boolean} Whether it was registered or had failed.
  */
@@ -100,6 +144,7 @@ export function unregisterPlugin(id) {
     if (builtIn.has(id)) return false;
     const known = plugins.has(id) || failures.has(id);
     [...cards].filter(([, card]) => card.info.plugin === id).forEach(([type]) => cards.delete(type));
+    [...widgets].filter(([, widget]) => widget.info.plugin === id).forEach(([type]) => widgets.delete(type));
     plugins.delete(id);
     failures.delete(id);
     changed();
@@ -136,15 +181,18 @@ export function usePluginsPending() {
  * @property {string} id - The plugin's id.
  * @property {string} name - Its name.
  * @property {string[]} cards - The card types it registered, in order.
+ * @property {string[]} widgets - The widget types it registered, in order.
  * @property {boolean} builtIn - Whether it comes with Glassboard.
  */
 
 function changed() {
     snapshot = Object.fromEntries([...cards].map(([type, card]) => [type, card.info]));
+    widgetSnapshot = Object.fromEntries([...widgets].map(([type, widget]) => [type, widget.info]));
     pluginSnapshot = [...plugins.values()].map(plugin => ({
         id: plugin.id,
         name: plugin.name || plugin.id,
         cards: [...cards].filter(([, card]) => card.info.plugin === plugin.id).map(([type]) => type),
+        widgets: [...widgets].filter(([, widget]) => widget.info.plugin === plugin.id).map(([type]) => type),
         builtIn: builtIn.has(plugin.id),
     }));
     failureSnapshot = [...failures.values()];
@@ -174,8 +222,36 @@ function registerCard(pluginId, type, definition) {
 }
 
 /**
- * Registers a plugin and the card types it adds. A plugin whose cards can't be registered
- * adds none of them.
+ * Adds a page header widget type for a plugin.
+ * @param {string} pluginId - The plugin adding it.
+ * @param {string} type - Widget type used in config.yaml, lowercase.
+ * @param {WidgetDefinition} definition - The widget and how the editor shows it.
+ */
+function registerWidget(pluginId, type, definition) {
+    if (typeof type !== 'string' || !TYPE.test(type)) {
+        throw new Error(`Plugin ${pluginId}: widget type "${type}" must be lowercase letters, digits, - or _`);
+    }
+    if (widgets.has(type)) {
+        throw new Error(`Plugin ${pluginId}: widget type "${type}" is already registered by ${widgets.get(type).info.plugin}`);
+    }
+    if (!definition || typeof definition !== 'object') throw new Error(`Plugin ${pluginId}: widget type "${type}" has no definition`);
+    const { Component, ...info } = definition;
+    if (!Component || (typeof Component !== 'function' && typeof Component !== 'object')) {
+        throw new Error(`Plugin ${pluginId}: widget type "${type}" has no Component`);
+    }
+    if (!info.name || !info.icon) throw new Error(`Plugin ${pluginId}: widget type "${type}" needs a name and an icon`);
+    if (info.shape !== undefined && !WIDGET_SHAPES.includes(info.shape)) {
+        throw new Error(`Plugin ${pluginId}: widget type "${type}" has the shape "${info.shape}"; use circle or wide`);
+    }
+    widgets.set(type, {
+        Component,
+        info: { ...info, shape: info.shape || 'circle', entities: info.entities !== false, plugin: pluginId },
+    });
+}
+
+/**
+ * Registers a plugin and the card and widget types it adds. A plugin whose cards can't be registered
+ * adds none of them, nor any of its widgets.
  * @param {GlassboardPlugin} plugin - The plugin.
  * @param {Object} [options]
  * @param {boolean} [options.replace=false] - Replace a plugin with the same id and its card
@@ -189,18 +265,27 @@ export function registerPlugin(plugin, { replace = false, builtIn: isBuiltIn = f
     if (typeof plugin.register !== 'function') throw new Error(`Plugin ${id} has no register function`);
 
     const previous = [...cards].filter(([, card]) => card.info.plugin === id);
+    const previousWidgets = [...widgets].filter(([, widget]) => widget.info.plugin === id);
     previous.forEach(([type]) => cards.delete(type));
+    previousWidgets.forEach(([type]) => widgets.delete(type));
     const added = [];
+    const addedWidgets = [];
     try {
         plugin.register({
             registerCard: (type, definition) => {
                 registerCard(id, type, definition);
                 added.push(type);
             },
+            registerWidget: (type, definition) => {
+                registerWidget(id, type, definition);
+                addedWidgets.push(type);
+            },
         });
     } catch (err) {
         added.forEach(type => cards.delete(type));
+        addedWidgets.forEach(type => widgets.delete(type));
         previous.forEach(([type, card]) => cards.set(type, card));
+        previousWidgets.forEach(([type, widget]) => widgets.set(type, widget));
         throw err;
     }
     plugins.set(id, plugin);
@@ -298,7 +383,7 @@ export function getCardTypes() {
 }
 
 /**
- * Calls a listener whenever card types are added.
+ * Calls a listener whenever card or widget types change.
  * @param {() => void} listener - Called after a change.
  * @returns {() => void} Removes the listener.
  */
@@ -313,6 +398,41 @@ export function subscribe(listener) {
  */
 export function useCardTypes() {
     return useSyncExternalStore(subscribe, getCardTypes);
+}
+
+/**
+ * Returns what the header knows about a widget type.
+ * @param {string} type - Widget type from the config.
+ * @returns {WidgetInfo|undefined} The type's info, or undefined for unknown types.
+ */
+export function getWidgetInfo(type) {
+    return widgets.get(keyOf(type))?.info;
+}
+
+/**
+ * Looks up the component for a widget type.
+ * @param {string} type - Widget type from the config.
+ * @returns {WidgetDefinition['Component']|null} The widget component, or null if unknown.
+ */
+export function getWidgetComponent(type) {
+    return widgets.get(keyOf(type))?.Component ?? null;
+}
+
+/**
+ * Returns every registered widget type with its info, in the order they were registered.
+ * @returns {Object<string, WidgetInfo>} Widget info keyed by type. The object is replaced when
+ *   a widget type is added or removed.
+ */
+export function getWidgetTypes() {
+    return widgetSnapshot;
+}
+
+/**
+ * Every registered widget type with its info, updated when a plugin adds or removes some.
+ * @returns {Object<string, WidgetInfo>} Widget info keyed by type.
+ */
+export function useWidgetTypes() {
+    return useSyncExternalStore(subscribe, getWidgetTypes);
 }
 
 /**

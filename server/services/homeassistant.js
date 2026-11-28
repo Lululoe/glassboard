@@ -1,6 +1,6 @@
 import { getAllCards, getConfig, getServiceConfig } from '../config.js';
 import {
-    MIN_TEMPLATE_REFRESH, cleanTemplateOutput, findHeaderTemplate, headerWidgetEntityIds,
+    MIN_TEMPLATE_REFRESH, cleanTemplateOutput, findRequestedTemplate, headerWidgetEntityIds,
 } from '../../shared/pageHeader.js';
 import { HttpError, upstreamError } from '../errors.js';
 import logger from '../logger.js';
@@ -715,20 +715,21 @@ const TEMPLATE_TIMEOUT = 5000;
 const templateCache = new Map();
 
 /**
- * Renders the Home Assistant template of a page header line.
+ * Renders the Home Assistant template of a page header line, or of a widget's condition or bound.
  *
  * Templates are read-only in Home Assistant (they run in its sandbox and can't call services),
  * but they can read any state the token can. So only templates written in the config are
  * rendered: the browser names the page and the line, never the template. Each template is
  * rendered at most once every MIN_TEMPLATE_REFRESH seconds however many browsers ask, and the
  * result is cut to plain text on one line.
- * @param {{page?: string, line?: string}} params - The page key and `title` or `subtitle`.
+ * @param {{page?: string, line?: string, widget?: string, part?: string}} params - The page key,
+ *   and `title` or `subtitle`, or a widget's id and `condition`, `min` or `max`.
  * @returns {Promise<{text: string}>} The rendered text.
- * @throws {HttpError} 404 when that line of that page's header has no template.
+ * @throws {HttpError} 404 when that page's header has no such template.
  */
 export async function renderHeaderTemplate(params) {
-    const found = findHeaderTemplate(getConfig(), String(params.page ?? ''), String(params.line ?? ''));
-    if (!found) throw new HttpError(404, 'No template for this header line');
+    const found = findRequestedTemplate(getConfig(), params);
+    if (!found) throw new HttpError(404, 'No template for this part of the header');
     const { template } = found;
 
     const hit = templateCache.get(template);
@@ -796,8 +797,8 @@ export function prepareHaRequest() {
  * - `endpoint: 'control'` switches, dims or colors hacontrol entities and group members
  *   (see controlCalls), and changes the input and volume of media players on them (see mediaControlCall).
  * - `endpoint: 'graph'` with `card_id` and `range` returns a graph card's data (see graphData).
- * - `endpoint: 'template'` with `page` and `line` renders that page header line's template
- *   (see renderHeaderTemplate).
+ * - `endpoint: 'template'` with `page` and `line` renders that page header line's template, or
+ *   with `page`, `widget` and `part` a widget's condition or bound (see renderHeaderTemplate).
  * - `endpoint: 'kiosk'` with `action` sets the kiosk's brightness, switches its screen or one of
  *   its control center toggles (see kioskCall).
  * @param {Object} params - Request parameters.

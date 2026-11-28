@@ -1,17 +1,11 @@
 import { useEffect, useRef } from 'react';
+import { useWidgetTypes } from '../../features/registry';
 import Icon from '../Shared/Icon';
 import './CardEditor.css';
 
-/** The kinds of page header widgets, as the picker lists them. */
-const WIDGET_KINDS = [
-    { type: 'ring', name: 'Circle', icon: 'lu-CircleGauge', description: 'A ring filled up to the value, like a battery or humidity.' },
-    { type: 'gauge', name: 'Open Circle', icon: 'lu-Gauge', description: 'An open ring with a dot at the value, between a lowest and a highest value.' },
-    { type: 'number', name: 'Number', icon: 'lu-Hash', description: 'The icon and the value, without a ring.' },
-    { type: 'rectangle', name: 'Rectangle', icon: 'lu-RectangleHorizontal', description: 'One or two values with their units, one under the other, three circles wide.' },
-];
-
 /**
- * Modal list of page header widget kinds to add, like the list of cards to add.
+ * Modal list of page header widget kinds to add, like the list of cards to add: those built in,
+ * then those of plugins, in the order they were registered.
  * @param {Object} props
  * @param {(type: string) => void} props.onPick - Receives the chosen kind.
  * @param {() => void} props.onCancel - Closes without adding.
@@ -19,6 +13,7 @@ const WIDGET_KINDS = [
  */
 const AddWidgetDialog = ({ onPick, onCancel }) => {
     const dialogRef = useRef(null);
+    const kinds = Object.entries(useWidgetTypes());
 
     useEffect(() => {
         const dialog = dialogRef.current;
@@ -39,15 +34,15 @@ const AddWidgetDialog = ({ onPick, onCancel }) => {
             </header>
             <div className="editor-dialog-body">
                 <ul className="add-card-list">
-                    {WIDGET_KINDS.map(kind => (
-                        <li key={kind.type}>
-                            <button type="button" className="button-reset add-card-option" onClick={() => onPick(kind.type)}>
+                    {kinds.map(([type, kind]) => (
+                        <li key={type}>
+                            <button type="button" className="button-reset add-card-option" onClick={() => onPick(type)}>
                                 <span className="add-card-icon" aria-hidden="true">
                                     <Icon icon={kind.icon} size={22} />
                                 </span>
                                 <span className="add-card-text">
                                     <span className="add-card-name">{kind.name}</span>
-                                    <span className="add-card-description">{kind.description}</span>
+                                    {kind.description && <span className="add-card-description">{kind.description}</span>}
                                 </span>
                             </button>
                         </li>

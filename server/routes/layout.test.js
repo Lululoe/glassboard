@@ -306,7 +306,19 @@ describe('layout API', () => {
             expect(readLayout().pageHeader).toEqual({ widgets: [widget] });
 
             expect((await put(server, { pages, pageHeader: { widgets: [{ ...widget, entity_id: 'sensor.x; rm' }] } })).status).toBe(400);
-            expect((await put(server, { pages, pageHeader: { widgets: [{ ...widget, type: 'rocket' }] } })).status).toBe(400);
+            expect((await put(server, { pages, pageHeader: { widgets: [{ ...widget, type: 'Rocket Ship' }] } })).status).toBe(400);
+            expect((await put(server, { pages, pageHeader: { widgets: [{ id: 'w-2', type: 'ring' }] } })).status).toBe(400);
+        });
+
+        it("saves a plugin's widgets with their own settings, within a size limit", async () => {
+            const own = { id: 'p-1', type: 'printer-progress', printer: 'p2s', steps: [1, 2], color: 'green' };
+            const withEntity = { id: 'p-2', type: 'rocket', entity_id: 'sensor.fuel', speed: 3 };
+            expect((await put(server, { pages, pageHeader: { widgets: [own, withEntity] } })).status).toBe(200);
+            expect(readLayout().pageHeader).toEqual({ widgets: [own, withEntity] });
+
+            const huge = { ...own, notes: 'x'.repeat(5000) };
+            expect((await put(server, { pages, pageHeader: { widgets: [huge] } })).status).toBe(400);
+            expect((await put(server, { pages, pageHeader: { widgets: [{ ...own, color: 'red; top: 0' }] } })).status).toBe(400);
         });
 
         it('saves when the header bar hides itself, unless it matches config.yaml', async () => {
@@ -326,6 +338,15 @@ describe('layout API', () => {
             expect(res.status).toBe(200);
             expect(readLayout().pageHeader).toEqual({ title: { type: 'template', refresh: 30 } });
             expect(readLayout().pageHeaders).toEqual({ home: { subtitle: { type: 'template' } } });
+        });
+
+        it("never stores an open ring's bound template sent by the browser", async () => {
+            const widget = { id: 'g', type: 'gauge', entity_id: 'sensor.t', min: 2, min_template: '{{ states.lock }}', max_template: '{{ x }}' };
+            const res = await put(server, { pages, pageHeader: { widgets: [widget] }, pageHeaders: { home: { widgets: [widget] } } });
+            expect(res.status).toBe(200);
+            const { min_template: _min, max_template: _max, ...kept } = widget;
+            expect(readLayout().pageHeader).toEqual({ widgets: [kept] });
+            expect(readLayout().pageHeaders).toEqual({ home: { widgets: [kept] } });
         });
 
         it("doesn't store what matches config.yaml, ignoring its templates", async () => {

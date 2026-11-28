@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
-    ALIGNMENTS, CONDITION_OPERATORS, HEADER_AUTO_HIDE, ENTITY_ID, LAYOUTS, LINE_TYPES, MAX_TEMPLATE_LENGTH, MAX_WIDGETS, STYLES, WIDGET_TYPES,
+    ALIGNMENTS, CONDITION_OPERATORS, HEADER_AUTO_HIDE, ENTITY_ID, LAYOUTS, LINE_TYPES, MAX_TEMPLATE_LENGTH, MAX_WIDGETS, MIN_TEMPLATE_REFRESH, STYLES, WIDGET_TYPE,
+    WIDGET_TYPES,
     isHeaderColor,
 } from '../shared/pageHeader.js';
 import { childCardsOf } from '../shared/containerCards.js';
@@ -50,21 +51,31 @@ const headerLine = z.preprocess(
     }).refine(line => line.type !== 'template' || !!line.template, 'Template lines require a template').optional(),
 );
 
+// Widget types can come from plugins, which the server doesn't know, so only the built-in ones need an entity
 const headerWidget = z.looseObject({
     id: z.string().optional(),
-    type: z.enum(WIDGET_TYPES).optional(),
-    entity_id: z.string().regex(ENTITY_ID, 'Use an entity id such as sensor.outside_temperature'),
+    type: z.string().regex(WIDGET_TYPE, 'Use a widget type such as ring, or one from a plugin').optional(),
+    entity_id: z.string().regex(ENTITY_ID, 'Use an entity id such as sensor.outside_temperature').optional(),
     entity_id2: z.string().regex(ENTITY_ID, 'Use an entity id such as sensor.outside_temperature').optional(),
     name: z.string().optional(),
-    icon: z.string().optional(),
+    icon: z.union([z.string(), z.literal(false)]).optional(),
     color: z.string().refine(isHeaderColor, 'Use a color name, #hex, rgb(), hsl() or var(--…)').optional(),
     min: z.number().optional(),
     max: z.number().optional(),
+    // Home Assistant templates, rendered by the server like template lines: a condition for every
+    // widget, the bounds of an open ring
+    condition_template: z.string().min(1).max(MAX_TEMPLATE_LENGTH).optional(),
+    min_template: z.string().min(1).max(MAX_TEMPLATE_LENGTH).optional(),
+    max_template: z.string().min(1).max(MAX_TEMPLATE_LENGTH).optional(),
+    refresh: z.number().min(MIN_TEMPLATE_REFRESH).max(86400).optional(),
     condition: z.looseObject({
         operator: z.enum(CONDITION_OPERATORS),
         value: z.union([z.string(), z.number()]),
     }).optional(),
-});
+}).refine(
+    widget => widget.entity_id !== undefined || (widget.type !== undefined && !WIDGET_TYPES.includes(widget.type)),
+    { message: 'Built-in widgets need an entity_id', path: ['entity_id'] },
+);
 
 // `true` and `false` turn the header on with its defaults or off
 const pageHeader = z.preprocess(
@@ -73,6 +84,7 @@ const pageHeader = z.preprocess(
         enabled: z.boolean().optional(),
         align: z.enum(ALIGNMENTS).optional(),
         layout: z.enum(LAYOUTS).optional(),
+        scroll: z.boolean().optional(),
         style: z.enum(STYLES).optional(),
         locale: z.string().optional(),
         title: headerLine,

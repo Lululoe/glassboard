@@ -1,0 +1,22 @@
+/* The open ring's gradient in its editor: a preview, then each color with its own picker */
+.ph-gradient-preview {
+    height: 12px;
+    border-radius: var(--radius-pill);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.ph-gradient-stop {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.ph-gradient-stop > :first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.ph-gradient-remove {
+    flex: none;
+    margin-top: 2px;
+}

@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { registerPlugin, unregisterPlugin } from '../../plugins/registry';
+import { NumberField } from './EditorFields';
 import HeaderLayoutEditor from './HeaderLayoutEditor';
 import HeaderLineEditor from './HeaderLineEditor';
 import HeaderWidgetEditor from './HeaderWidgetEditor';
@@ -91,7 +93,7 @@ describe('HeaderLayoutEditor', () => {
         fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Use' })).getByRole('radio', { name: 'Own' }));
         fireEvent.click(screen.getByRole('radio', { name: 'Right' }));
         save();
-        expect(onSave).toHaveBeenCalledWith({ pageHeader: { align: 'center' }, pageOwn: { align: 'right', layout: 'auto', style: 'colored' } });
+        expect(onSave).toHaveBeenCalledWith({ pageHeader: { align: 'center' }, pageOwn: { align: 'right', layout: 'auto', scroll: false, style: 'colored' } });
     });
 
     it('switches the header to monochrome, which leaves line colors out of the line editors', () => {
@@ -123,6 +125,40 @@ describe('HeaderWidgetEditor', () => {
         expect(pageHeader.widgets).toEqual([
             expect.objectContaining({ type: 'gauge', entity_id: 'sensor.outside', min: -10, max: 35, color: 'text' }),
         ]);
+    });
+
+    it("gives an open circle its bounds and a gradient of up to five colors", () => {
+        const onSave = vi.fn();
+        editor({ onSave, index: 0, pageHeader: { widgets: [{ id: 'a', type: 'gauge', entity_id: 'sensor.a' }] } });
+        fireEvent.click(screen.getByRole('switch', { name: 'Show lowest and highest' }));
+        fireEvent.click(screen.getByRole('switch', { name: 'Gradient' }));
+        expect(screen.getByRole('radiogroup', { name: 'Lowest color' })).toBeInTheDocument();
+        fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Highest color' })).getByRole('radio', { name: 'Purple' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Remove color 2' }));
+        expect(screen.queryByRole('button', { name: /Remove color/ })).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        expect(onSave.mock.calls[0][0].pageHeader.widgets[0]).toMatchObject({ type: 'gauge', bounds: true, gradient: ['green', 'purple'] });
+    });
+
+    it('shows no icon when asked, and shows bounds from config.yaml templates without changing them', () => {
+        const onSave = vi.fn();
+        const widget = { id: 'a', type: 'gauge', entity_id: 'sensor.a', min_template: '{{ low }}' };
+        editor({ onSave, index: 0, pageHeader: { widgets: [widget] } });
+        expect(screen.getByText('{{ low }}')).toBeInTheDocument();
+        expect(screen.queryByLabelText('Lowest')).toBeNull();
+        expect(screen.getByLabelText('Highest')).toBeInTheDocument();
+        fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Icon shown' })).getByRole('radio', { name: 'None' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        expect(onSave.mock.calls[0][0].pageHeader.widgets[0]).toMatchObject({ icon: false, min_template: '{{ low }}' });
+    });
+
+    it("shows a condition template from config.yaml and keeps it when the kind changes", () => {
+        const onSave = vi.fn();
+        editor({ onSave, index: 0, pageHeader: { widgets: [{ id: 'a', type: 'ring', entity_id: 'sensor.a', condition_template: '{{ c }}' }] } });
+        expect(screen.getByText('{{ c }}')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('radio', { name: 'Number' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        expect(onSave.mock.calls[0][0].pageHeader.widgets[0]).toMatchObject({ type: 'number', condition_template: '{{ c }}' });
     });
 
     it('saves a condition and changes an existing widget in its list', () => {
@@ -162,5 +198,59 @@ describe('AddWidgetDialog', () => {
     it('opens the new widget in the picked kind', () => {
         render(<HeaderWidgetEditor index={null} initialType="rectangle" pageHeader={true} pageKey="home" onSave={() => {}} onCancel={() => {}} />);
         expect(screen.getByRole('radio', { name: 'Rectangle' })).toHaveAttribute('aria-checked', 'true');
+    });
+});
+
+describe('widgets from plugins', () => {
+    beforeAll(() => {
+        registerPlugin({
+            id: 'test-editor-widgets',
+            register(api) {
+                api.registerWidget('test-steps', {
+                    name: 'Steps',
+                    description: 'Steps walked today.',
+                    icon: 'lu-Footprints',
+                    entities: false,
+                    shape: 'wide',
+                    defaults: { goal: 8000 },
+                    Component: () => null,
+                    Editor: ({ widget, onChange }) => (
+                        <NumberField label="Goal" value={widget.goal} onChange={(goal) => onChange({ ...widget, goal })} />
+                    ),
+                });
+            },
+        });
+    });
+    afterAll(() => unregisterPlugin('test-editor-widgets'));
+
+    it("lists a plugin's widgets after the built-in ones", () => {
+        render(<AddWidgetDialog onPick={() => {}} onCancel={() => {}} />);
+        expect(screen.getAllByRole('button').map(b => b.querySelector('.add-card-name')?.textContent).filter(Boolean))
+            .toEqual(['Circle', 'Open Circle', 'Number', 'Rectangle', 'Steps']);
+    });
+
+    it("adds a plugin's widget with its own settings, and without an entity when it fetches its own data", () => {
+        const onSave = vi.fn();
+        render(<HeaderWidgetEditor index={null} initialType="test-steps" pageHeader={true} pageKey="home" onSave={onSave} onCancel={() => {}} />);
+        // Its plugin has one kind, and it shows no entity, so there is neither a kind nor an entity nor a condition
+        expect(screen.queryByRole('radio', { name: 'Circle' })).toBeNull();
+        expect(screen.queryByText('Entity')).toBeNull();
+        expect(screen.queryByRole('switch', { name: 'Only show when…' })).toBeNull();
+        fireEvent.change(screen.getByLabelText('Goal'), { target: { value: '10000' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+        expect(onSave.mock.calls[0][0].pageHeader.widgets).toEqual([
+            { id: expect.any(String), type: 'test-steps', goal: 10000, color: 'text' },
+        ]);
+    });
+
+    it('keeps a widget whose plugin is missing as it is, and lets it be removed', () => {
+        const onSave = vi.fn();
+        const widgets = [{ id: 'm', type: 'test-gone', speed: 3 }];
+        render(<HeaderWidgetEditor index={0} pageHeader={{ widgets }} pageKey="home" onSave={onSave} onCancel={() => {}} />);
+        expect(screen.getByText(/comes from a plugin that isn't installed/)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+        fireEvent.click(screen.getByRole('button', { name: 'Remove widget' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+        expect(onSave).toHaveBeenCalledWith({ pageHeader: { widgets: [] }, pageOwn: undefined });
     });
 });

@@ -10,6 +10,7 @@ const SERVER_ONLY_NAMES = { core: 'Core' };
  * @property {string} name - Its name.
  * @property {boolean} builtIn - Whether it comes with Glassboard.
  * @property {string[]} cards - Its card types.
+ * @property {string[]} widgets - Its page header widget types.
  * @property {string[]} services - The services it adds on the server.
  * @property {boolean} external - Whether it was added to the plugins folder, so it can be updated or removed.
  * @property {string} [version] - Its version, for plugins from the plugins folder.
@@ -19,7 +20,7 @@ const SERVER_ONLY_NAMES = { core: 'Core' };
 
 /**
  * Joins the plugins the browser registered with those the server set up: one row per plugin id,
- * with its cards from the one and its services from the other, in the browser's order and then
+ * with its cards and widgets from the one and its services from the other, in the browser's order and then
  * the server's.
  * @param {import('../../plugins/registry').PluginInfo[]} client - Plugins registered in the browser.
  * @param {Array<{id: string, services: string[], builtIn: boolean, name?: string, external?: boolean, version?: string, description?: string, source?: {url: string, ref?: string}|null}>} server
@@ -28,12 +29,12 @@ const SERVER_ONLY_NAMES = { core: 'Core' };
  */
 export function mergePlugins(client, server) {
     /** @type {Map<string, PluginRow>} */
-    const rows = new Map(client.map(p => [p.id, { id: p.id, name: p.name, builtIn: p.builtIn, cards: p.cards, services: [], external: false }]));
+    const rows = new Map(client.map(p => [p.id, { id: p.id, name: p.name, builtIn: p.builtIn, cards: p.cards, widgets: p.widgets ?? [], services: [], external: false }]));
     server.forEach((p) => {
         const about = { external: Boolean(p.external), version: p.version, description: p.description, source: p.source ?? null };
         const row = rows.get(p.id);
         if (row) Object.assign(row, about, { services: p.services });
-        else rows.set(p.id, { id: p.id, name: p.name || SERVER_ONLY_NAMES[p.id] || p.id, builtIn: p.builtIn, cards: [], services: p.services, ...about });
+        else rows.set(p.id, { id: p.id, name: p.name || SERVER_ONLY_NAMES[p.id] || p.id, builtIn: p.builtIn, cards: [], widgets: [], services: p.services, ...about });
     });
     return [...rows.values()];
 }

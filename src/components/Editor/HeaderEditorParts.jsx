@@ -107,14 +107,16 @@ const SWATCH_LABELS = { text: 'Text color', secondary: 'Secondary text color', p
  * @param {Object} props
  * @param {string} props.value - The color: a name or a CSS color.
  * @param {(value: string) => void} props.onChange - Receives the new color.
+ * @param {string} [props.label='Color'] - The field's label.
+ * @param {string} [props.hint] - Text under the field.
  * @returns {JSX.Element} The field.
  */
-export function ColorField({ value, onChange }) {
+export function ColorField({ value, onChange, label = 'Color', hint = 'Named colors follow light and dark mode.' }) {
     const custom = !SWATCHES.includes(value);
     const hex = /^#[0-9a-f]{6}$/i.test(value) ? value : '#ffffff';
     return (
-        <Field label="Color" hint="Named colors follow light and dark mode.">
-            <div className="background-swatches header-swatches" role="radiogroup" aria-label="Color">
+        <Field label={label} hint={hint}>
+            <div className="background-swatches header-swatches" role="radiogroup" aria-label={label}>
                 {SWATCHES.map(name => (
                     <button
                         key={name}
@@ -131,7 +133,7 @@ export function ColorField({ value, onChange }) {
                     </button>
                 ))}
                 <label className={`background-swatch background-swatch-custom${custom ? ' selected' : ''}`}>
-                    <input type="color" value={hex} aria-label="Custom color" onChange={(e) => onChange(e.target.value.toLowerCase())} />
+                    <input type="color" value={hex} aria-label={label === 'Color' ? 'Custom color' : `${label}: custom`} onChange={(e) => onChange(e.target.value.toLowerCase())} />
                 </label>
             </div>
         </Field>

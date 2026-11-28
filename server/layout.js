@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import yaml from 'js-yaml';
 import logger from './logger.js';
+import { BOUND_TEMPLATE_KEYS, WIDGET_TEMPLATE_KEYS, normalizeWidgets } from '../shared/pageHeader.js';
 
 const HEADER = [
     '# Written by Glassboard when you edit the dashboard in the browser.',
@@ -240,7 +241,8 @@ const isHeaderSetting = (value) => typeof value === 'boolean' || isPlainObject(v
  * Returns a page header setting without template texts. Templates are only ever taken from
  * config.yaml, so none that came from the browser or layout.yaml can be rendered.
  * @param {*} header - The setting.
- * @returns {*} The setting without `template` on its lines; other values as they are.
+ * @returns {*} The setting without `template` on its lines and without its widgets' condition
+ *   and bound templates; other values as they are.
  */
 export function stripTemplates(header) {
     if (!isPlainObject(header)) return header;
@@ -251,12 +253,43 @@ export function stripTemplates(header) {
             result[line] = rest;
         }
     });
+    if (Array.isArray(result.widgets)) {
+        result.widgets = result.widgets.map((widget) => {
+            if (!isPlainObject(widget)) return widget;
+            const rest = { ...widget };
+            WIDGET_TEMPLATE_KEYS.forEach(key => delete rest[key]);
+            return rest;
+        });
+    }
     return result;
 }
 
 /**
+ * The bound templates of the widgets in header settings of config.yaml, by widget id: from the
+ * first setting that has a widget with that id. Widgets without an id are known by their place,
+ * as the dashboard names them.
+ * @param {Array<*>} sources - Header settings, most specific first.
+ * @returns {Map<string, Object<string, string>>} The templates of each widget that has some.
+ */
+function widgetTemplates(sources) {
+    const found = new Map();
+    sources.forEach((source) => {
+        if (!isPlainObject(source)) return;
+        normalizeWidgets(source.widgets).forEach((widget) => {
+            const templates = Object.fromEntries(WIDGET_TEMPLATE_KEYS.filter(key => widget[key]).map(key => [key, widget[key]]));
+            if (Object.keys(templates).length === 0 || found.has(widget.id)) return;
+            // How often they update comes along, unless the saved widget sets its own
+            if (widget.refresh !== undefined) templates.refresh = widget.refresh;
+            found.set(widget.id, templates);
+        });
+    });
+    return found;
+}
+
+/**
  * Gives the template lines of a header saved in the browser their template from config.yaml:
- * from the first source that has a template on the same line.
+ * from the first source that has a template on the same line. Its widgets get their condition
+ * template, and open rings their bound templates, from the widget with the same id.
  * @param {*} header - The saved setting.
  * @param {Array<*>} sources - Header settings of config.yaml, most specific first.
  * @returns {*} The setting with templates.
@@ -270,6 +303,19 @@ function withConfigTemplates(header, sources) {
             .find(t => typeof t === 'string' && t);
         if (template) result[line] = { ...result[line], template };
     });
+    // A widget keeps the condition template its widget in config.yaml has, an open ring its bound templates
+    if (Array.isArray(result.widgets)) {
+        const templates = widgetTemplates(sources);
+        result.widgets = result.widgets.map((widget, index) => {
+            if (!isPlainObject(widget)) return widget;
+            const own = templates.get(typeof widget.id === 'string' && widget.id ? widget.id : `widget-${index}`);
+            if (!own) return widget;
+            const kept = Object.entries(own).filter(([key]) => (key === 'refresh'
+                ? widget.refresh === undefined
+                : widget.type === 'gauge' || !BOUND_TEMPLATE_KEYS.includes(key)));
+            return { ...widget, ...Object.fromEntries(kept) };
+        });
+    }
     return result;
 }
 

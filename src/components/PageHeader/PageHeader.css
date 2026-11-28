@@ -167,6 +167,57 @@
     justify-content: flex-end;
 }
 
+/* Scroll: one row, beside or below the lines, that scrolls sideways instead of wrapping, faded
+   where widgets are cut off */
+.page-header.is-scroll .ph-widgets {
+    --ph-fade: 24px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 4px;
+    scrollbar-width: none;
+    /* Room for the rings' edges and an open ring's bounds, which the scrolling row would otherwise cut */
+    padding: 4px;
+    margin: -4px;
+}
+
+.page-header.is-scroll .ph-widgets::-webkit-scrollbar {
+    display: none;
+}
+
+.page-header.is-scroll .ph-widgets > * {
+    scroll-snap-align: start;
+}
+
+/* Auto margins instead of justify-content, so the first widget can still be scrolled to */
+.page-header.is-scroll:is(.is-side, .is-stacked) .ph-widgets {
+    justify-content: flex-start;
+}
+
+.page-header.is-side.is-scroll.ph-align-left .ph-widgets > :first-child,
+.page-header.is-stacked.is-scroll.ph-align-right .ph-widgets > :first-child,
+.page-header.is-scroll.ph-align-center .ph-widgets > :first-child {
+    margin-left: auto;
+}
+
+.page-header.is-scroll.ph-align-center .ph-widgets > :last-child {
+    margin-right: auto;
+}
+
+.page-header.is-scroll .ph-widgets[data-fade='start'] {
+    mask-image: linear-gradient(to right, transparent, #000 var(--ph-fade));
+}
+
+.page-header.is-scroll .ph-widgets[data-fade='end'] {
+    mask-image: linear-gradient(to left, transparent, #000 var(--ph-fade));
+}
+
+.page-header.is-scroll .ph-widgets[data-fade='start end'] {
+    mask-image: linear-gradient(to right, transparent, #000 var(--ph-fade), #000 calc(100% - var(--ph-fade)), transparent);
+}
+
 /* ---------- Edit mode ---------- */
 
 /* The header's area, drawn like the grid's tiles, with the card edit button on its corner */
@@ -328,6 +379,37 @@
     text-shadow: 0 1px 10px rgba(0, 0, 0, 0.2);
 }
 
+/* The box a widget is drawn in, whichever plugin it comes from: a circle, or as wide as three.
+   Its content can't change its size, so the header can lay widgets out before they load. */
+.ph-box {
+    position: relative;
+    flex: none;
+    width: var(--ph-size);
+    height: var(--ph-size);
+    contain: size layout;
+}
+
+.ph-box-wide {
+    width: var(--ph-rect);
+}
+
+/* A widget whose plugin isn't installed, or that failed to draw; shown in edit mode */
+.ph-missing {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: var(--ph-size);
+    height: var(--ph-size);
+    border: 2px dashed currentColor;
+    border-radius: var(--radius-round);
+    opacity: 0.7;
+}
+
+.ph-box > .ph-missing {
+    width: 100%;
+    height: 100%;
+}
+
 .ph-s {
     position: relative;
     flex: none;
@@ -336,30 +418,64 @@
     text-align: left;
 }
 
-/* A circle with a label of its own under it */
-.ph-s-labeled {
-    flex: none;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-}
-
-.ph-s-label {
-    max-width: calc(var(--ph-size) + 24px);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--fs-11, 11px);
-    font-weight: 600;
-    line-height: 1.1;
-}
-
 .ph-ring {
     display: block;
     width: 100%;
     height: 100%;
     overflow: visible;
+}
+
+/* An open ring's gradient, in the arc's shape; the ring above it draws only the dot */
+.ph-gauge-gradient {
+    position: absolute;
+    inset: 0;
+    mask-size: 100% 100%;
+    -webkit-mask-size: 100% 100%;
+}
+
+.ph-gauge-gradient + .ph-ring {
+    position: relative;
+}
+
+/* An open ring's lowest and highest values, under the ends of its arc */
+.ph-s-bound {
+    position: absolute;
+    bottom: -4px;
+    width: 18px;
+    font-size: 8px;
+    font-weight: 700;
+    line-height: 1;
+    text-align: center;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.ph-s-bound-min {
+    left: 0;
+}
+
+.ph-s-bound-max {
+    right: 0;
+}
+
+/* Without an icon between them, the bounds move in: into the gap, next to the arc's ends,
+   a little smaller so two long values still stand apart */
+.ph-s.no-icon .ph-s-bound {
+    bottom: 0;
+    width: auto;
+    font-size: 7px;
+    letter-spacing: -0.02em;
+}
+
+.ph-s.no-icon .ph-s-bound-min {
+    left: 11px;
+    text-align: left;
+}
+
+.ph-s.no-icon .ph-s-bound-max {
+    right: 11px;
+    text-align: right;
 }
 
 .ph-s-inner {
@@ -495,10 +611,6 @@
     cursor: pointer;
     outline: 2px solid rgba(255, 255, 255, 0.85);
     outline-offset: 3px;
-}
-
-.ph-widget-button:has(> .ph-s-labeled) {
-    border-radius: var(--radius-12);
 }
 
 .ph-widget-button.is-wide {

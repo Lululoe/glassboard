@@ -130,6 +130,7 @@ pages:
 |--------|------|-------------|
 | `align` | string | `left` (default): the lines on the left, the widgets on the right. `right`: mirrored. `center`: everything in the middle. |
 | `layout` | string | Where the widgets go. `auto` (default): next to the lines while they all fit in one row, otherwise below. `side-by-side`: always next to the lines, wrapping into more rows, until not even the widest widget fits. `stacked`: always below. |
+| `scroll` | boolean | `true` keeps the widgets in one row that scrolls sideways instead of wrapping into more rows, next to the lines or below them, as `layout` puts them. The edge where widgets are cut off fades. In edit mode the row wraps, so every widget can be dragged. Default `false`. |
 | `style` | string | `colored` (default): widgets in their own colors and lines in theirs. `monochrome`: everything in the text color, like the lock screen; line colors are ignored and the subtitle is shown a little quieter. |
 | `locale` | string | Language for month and weekday names, e.g. `de-DE`. The browser's language by default. |
 | `title` | object, string or `false` | The large line. A string is shown as text; `false` leaves it out. |
@@ -153,6 +154,8 @@ pageHeader:
       entity_id: sensor.outside_temperature
       min: -10
       max: 35
+      bounds: true                       # -10 and 35 under the ends
+      gradient: [blue, green, red]       # cold to hot along the ring
     - type: number                       # icon and value, no ring
       entity_id: sensor.cpu_usage
       icon: mdi:cpu-64-bit
@@ -167,15 +170,24 @@ pageHeader:
 
 | Option | Type | Description |
 |--------|------|-------------|
-| `type` | string | `ring` (default), `gauge`, `number` or `rectangle`. |
+| `type` | string | `ring` (default), `gauge`, `number` or `rectangle`, or a widget type a [plugin](PLUGINS#header-widgets) adds. |
 | `entity_id` | string | The entity whose value is shown. |
 | `entity_id2` | string | `rectangle` only: a second value, shown under the first. |
-| `name` | string | `rectangle` only: shown under the value when there is no second entity. The entity's name by default. |
+| `name` | string | `rectangle`: shown under the value when there is no second entity. Round widgets show no text under them; there the name is the tooltip and what screen readers read out. The entity's name by default. |
 | `min` / `max` | number | `gauge`: the lowest and highest value (0 and 100 by default). `ring`: `max`. Entities measured in `%` always run from 0 to 100. |
-| `icon` | string | An icon such as `mdi:thermometer` or `lu-Zap`. By default the entity's icon in Home Assistant, or one that fits its unit. |
+| `bounds` | boolean | `gauge` only: `true` shows the lowest and highest value under the ends of the ring, 1000 and more shortened (`1.5K`). |
+| `min_template` / `max_template` | string | `gauge` only, and only in `config.yaml`: a [Home Assistant template](#home-assistant-templates) whose number is the lowest or highest value, such as today's forecast low and high. The ring and its bounds follow it; while it gives no number, `min` or `max` is used. |
+| `refresh` | number | With `condition_template`, `min_template` or `max_template`: seconds between updates, at least 10. 60 by default. |
+| `gradient` | list | `gauge` only: two to five colors, named or CSS, that the ring runs through from the lowest value to the highest, such as `[blue, green, red]`. The whole ring shows the gradient and the dot marks the value; `color` stays the icon's color. A monochrome header draws the ring in one color. |
+| `icon` | string | An icon such as `mdi:thermometer` or `lu-Zap`. By default the entity's icon in Home Assistant, or one that fits its unit. `false` shows no icon; an open ring's bounds then move in, next to the ends of the ring. |
 | `color` | string | As for the lines; the text color by default. Ignored in a monochrome header. |
 | `condition` | object | Shows the widget only while its entity's value matches: `operator` is `above`, `below` (numbers), `equals` or `not_equals` (the state, ignoring case), and `value` what it is compared with. |
+| `condition_template` | string | Only in `config.yaml`: a [Home Assistant template](#home-assistant-templates); the widget is shown only while it renders true (`True`, `on`, `yes` or `1`), and hidden while it loads or fails. Works for every widget type, with or without `condition`; with both, both must match. |
 | `id` | string | Set by the editor; identifies the widget. |
+
+Widgets from plugins have the options above that apply to them, and settings of their own: see the plugin. A
+widget whose plugin isn't installed is left out of the page, keeping its settings, and shows as a dashed circle in
+edit mode.
 
 Values update every 10 seconds. In circles, values of 10 and more are rounded to whole numbers and temperatures get a
 degree sign. The dashboard reads only the entities of its cards and widgets from Home Assistant.
@@ -188,7 +200,7 @@ In edit mode the header has its own editors, like the cards:
 - **Title** and **Subtitle** (tap the line): what it shows, the clock or date format (common formats, or a custom
   one), the text, and the color. A hidden line keeps a dashed button to add it back.
 - **Widgets**: each widget has a pencil that opens its editor (kind, entity, range, icon, color, condition, or
-  remove it), and **+** after the last one adds a widget. Widgets hidden by their condition are shown dimmed while
+  remove it), and **+** after the last one adds a widget, from those built in and those of plugins. Widgets hidden by their condition are shown dimmed while
   editing. A new entity's value shows once the dashboard is saved with **Done**. On the **This page** tab of
   **Header**, **Widgets: Own** gives the page its own widgets, starting as a copy of those of all pages.
 - **Add Header**: shown where a page has no header.
@@ -261,3 +273,25 @@ Templates are rendered safely:
 
 While a template loads the line shows "…", and it stays empty if Home Assistant reports an error. In demo mode
 `{{ … }}` parts show a simulated number.
+
+Widgets can use templates too, with the same safeguards: a `condition_template` decides whether a widget is shown,
+and an open ring's bounds can come from `min_template` and `max_template`. The browser names the page, the widget and
+the part. The editor shows these templates but can't change them, and they stay with the widget's `id` (or its place,
+for widgets without one) when the header is saved in the browser. In demo mode a condition template is true and false
+by turns, half a minute each.
+
+```yaml
+pageHeader:
+  widgets:
+    - id: outside
+      type: gauge
+      entity_id: sensor.outside_temperature
+      icon: false                        # the bounds move in where the icon was
+      bounds: true
+      min_template: "{{ states('sensor.outside_low_today') | round(0) }}"
+      max_template: "{{ states('sensor.outside_high_today') | round(0) }}"
+      refresh: 600
+    - type: rectangle
+      entity_id: sensor.washing_machine_remaining
+      condition_template: "{{ is_state('binary_sensor.washing_machine', 'on') }}"
+```

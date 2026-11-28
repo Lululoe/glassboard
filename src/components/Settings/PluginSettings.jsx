@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Group } from '../Editor/EditorFields';
 import Icon from '../Shared/Icon';
-import { getCardInfo, usePluginFailures, usePlugins } from '../../features/registry';
+import { getCardInfo, getWidgetInfo, usePluginFailures, usePlugins } from '../../features/registry';
 import { installPlugin, listServerPlugins, previewPlugin, removePlugin } from '../../lib/api';
 import { plural } from '../../lib/format';
 import { loadExternalPlugin, unloadExternalPlugin } from '../../plugins/external';
@@ -12,10 +12,11 @@ import './PluginSettings.css';
 /**
  * What a plugin adds, in a few words.
  * @param {import('./pluginList').PluginRow} plugin - The plugin.
- * @returns {string} Such as `2 cards · 1 service`.
+ * @returns {string} Such as `2 cards · 1 widget · 1 service`.
  */
 const summaryOf = (plugin) => [
     plugin.cards.length > 0 && plural(plugin.cards.length, 'card'),
+    plugin.widgets.length > 0 && plural(plugin.widgets.length, 'widget'),
     plugin.services.length > 0 && plural(plugin.services.length, 'service'),
 ].filter(Boolean).join(' · ') || 'Adds nothing';
 
@@ -81,7 +82,7 @@ const PluginButtons = ({ id, name, canUpdate, actions }) => {
 };
 
 /**
- * One plugin: its name, what it adds, its cards with their icons and its services, and a
+ * One plugin: its name, what it adds, its cards and widgets with their icons and its services, and a
  * warning when a part of it failed to load. Plugins from the plugins folder can be updated and
  * removed.
  * @param {Object} props
@@ -111,12 +112,21 @@ const PluginItem = ({ plugin, issues, actions }) => (
                 Not loaded {WHERE[issue.where]}: {issue.error}
             </p>
         ))}
-        {(plugin.cards.length > 0 || plugin.services.length > 0) && (
+        {(plugin.cards.length > 0 || plugin.widgets.length > 0 || plugin.services.length > 0) && (
             <ul className="plugin-chips" aria-label={`What ${plugin.name} adds`}>
                 {plugin.cards.map((type) => {
                     const info = getCardInfo(type);
                     return (
                         <li key={`card-${type}`} className="plugin-chip" title={`Card type: ${type}`}>
+                            {info?.icon && <Icon icon={info.icon} size={14} />}
+                            <span>{info?.name || type}</span>
+                        </li>
+                    );
+                })}
+                {plugin.widgets.map((type) => {
+                    const info = getWidgetInfo(type);
+                    return (
+                        <li key={`widget-${type}`} className="plugin-chip is-widget" title={`Header widget type: ${type}`}>
                             {info?.icon && <Icon icon={info.icon} size={14} />}
                             <span>{info?.name || type}</span>
                         </li>
@@ -187,7 +197,7 @@ const AddPlugin = ({ install, busy, onInstall }) => {
 
 /**
  * Plugins section of the settings window: a form to install plugins from GitHub, the plugins
- * that failed to load and why, then every plugin the dashboard has loaded, with the cards it
+ * that failed to load and why, then every plugin the dashboard has loaded, with the cards and widgets it
  * adds in the browser and the services it adds on the server. Changes here happen at once,
  * not with Done.
  * @returns {JSX.Element} The section.

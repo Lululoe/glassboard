@@ -42,6 +42,14 @@ export const SDK_EXPORTS = [
     'plural',
     'usageLevel',
     'chartColor',
+    // Page header widgets: their rings, size and values
+    'WidgetRing',
+    'WidgetGauge',
+    'WIDGET_SIZE',
+    'formatStateValue',
+    'widgetFraction',
+    'widgetIcon',
+    'headerColorCss',
     // Version of Glassboard the page runs
     'GLASSBOARD_VERSION',
 ];

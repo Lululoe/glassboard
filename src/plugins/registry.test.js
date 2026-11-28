@@ -2,11 +2,14 @@ import { describe, it, expect, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { builtinPlugins } from '../features/registry';
 import {
-    getCardComponent, getCardInfo, getCardTypes, getPluginFailures, getPluginIds, getPlugins, loadPlugins, registerPlugin, subscribe, useCardTypes,
+    getCardComponent, getCardInfo, getCardTypes, getPluginFailures, getPluginIds, getPlugins, getWidgetComponent, getWidgetInfo,
+    getWidgetTypes, loadPlugins, registerPlugin, subscribe, unregisterPlugin, useCardTypes, useWidgetTypes,
 } from './registry';
 
 const Card = () => null;
 const card = (extra = {}) => ({ Component: Card, name: 'Test', icon: 'lu-Star', ...extra });
+const Widget = () => null;
+const widget = (extra = {}) => ({ Component: Widget, name: 'Test Widget', icon: 'lu-Circle', ...extra });
 
 describe('plugin registry', () => {
     it('registers every built-in plugin and card type', () => {
@@ -17,7 +20,7 @@ describe('plugin registry', () => {
         ]));
         expect(getCardInfo('vacuums')).toMatchObject({ plugin: 'vacuum', name: 'Multiple Vacuums' });
         expect(getCardInfo('vacuums')).not.toHaveProperty('Component');
-        expect(getPlugins().find(p => p.id === 'vacuum')).toEqual({ id: 'vacuum', name: 'Vacuum', cards: ['vacuum', 'vacuums'], builtIn: true });
+        expect(getPlugins().find(p => p.id === 'vacuum')).toEqual({ id: 'vacuum', name: 'Vacuum', cards: ['vacuum', 'vacuums'], widgets: [], builtIn: true });
     });
 
     it('looks card types up case-insensitively', () => {
@@ -36,7 +39,7 @@ describe('plugin registry', () => {
         expect(listener).toHaveBeenCalledTimes(1);
         expect(getCardComponent('test_new')).toBe(Card);
         expect(result.current.test_new).toMatchObject({ plugin: 'test-new', name: 'Test' });
-        expect(getPlugins().at(-1)).toEqual({ id: 'test-new', name: 'New', cards: ['test_new'], builtIn: false });
+        expect(getPlugins().at(-1)).toEqual({ id: 'test-new', name: 'New', cards: ['test_new'], widgets: [], builtIn: false });
     });
 
     it('rejects invalid plugins and card types', () => {
@@ -89,5 +92,53 @@ describe('plugin registry', () => {
         expect(getCardComponent('test_good')).toBe(Card);
         expect(getCardComponent('test_first')).toBeNull();
         expect(getCardInfo('weather').name).toBe('Weather');
+    });
+
+    describe('widgets', () => {
+        it('registers the built-in widget types', () => {
+            expect(Object.keys(getWidgetTypes())).toEqual(expect.arrayContaining(['ring', 'gauge', 'number', 'rectangle']));
+            expect(getWidgetInfo('rectangle')).toMatchObject({ plugin: 'header-widgets', shape: 'wide', entities: true, secondEntity: true });
+            expect(getWidgetInfo('ring')).toMatchObject({ shape: 'circle' });
+            expect(getPlugins().find(p => p.id === 'header-widgets')).toMatchObject({ cards: [], widgets: ['ring', 'gauge', 'number', 'rectangle'] });
+        });
+
+        it('adds the widgets of a plugin with their defaults, and takes them away with it', () => {
+            const { result } = renderHook(() => useWidgetTypes());
+            act(() => registerPlugin({
+                id: 'test-widgets',
+                name: 'Widgets',
+                register: (api) => {
+                    api.registerCard('test_widget_card', card());
+                    api.registerWidget('test-dot', widget());
+                    api.registerWidget('test-own', widget({ shape: 'wide', entities: false }));
+                },
+            }));
+            expect(getWidgetComponent('test-dot')).toBe(Widget);
+            expect(result.current['test-dot']).toEqual({ name: 'Test Widget', icon: 'lu-Circle', shape: 'circle', entities: true, plugin: 'test-widgets' });
+            expect(getWidgetInfo('test-own')).toMatchObject({ shape: 'wide', entities: false });
+            expect(getPlugins().at(-1)).toMatchObject({ cards: ['test_widget_card'], widgets: ['test-dot', 'test-own'] });
+
+            act(() => {
+                unregisterPlugin('test-widgets');
+            });
+            expect(getWidgetComponent('test-dot')).toBeNull();
+            expect(result.current).not.toHaveProperty('test-own');
+        });
+
+        it('rejects invalid widget types, and then adds none of the cards or widgets', () => {
+            const plugin = (id, register) => ({ id, register });
+            expect(() => registerPlugin(plugin('test-w1', api => api.registerWidget('Bad Type', widget())))).toThrow(/lowercase/);
+            expect(() => registerPlugin(plugin('test-w2', api => api.registerWidget('test-w2', widget({ Component: null }))))).toThrow(/no Component/);
+            expect(() => registerPlugin(plugin('test-w3', api => api.registerWidget('test-w3', widget({ icon: '' }))))).toThrow(/name and an icon/);
+            expect(() => registerPlugin(plugin('test-w4', api => api.registerWidget('test-w4', widget({ shape: 'square' }))))).toThrow(/circle or wide/);
+            expect(() => registerPlugin(plugin('test-w5', (api) => {
+                api.registerCard('test_w5', card());
+                api.registerWidget('test-w5', widget());
+                api.registerWidget('ring', widget());
+            }))).toThrow(/widget type "ring" is already registered by header-widgets/);
+            expect(getCardComponent('test_w5')).toBeNull();
+            expect(getWidgetComponent('test-w5')).toBeNull();
+            expect(getWidgetInfo('ring').plugin).toBe('header-widgets');
+        });
     });
 });

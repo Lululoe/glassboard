@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-    formatStateValue, headerWidgetEntityIds, normalizeWidgets, widgetFraction, widgetVisible,
+    formatStateValue, headerWidgetEntityIds, normalizeWidgets, widgetFraction, widgetIcon, widgetVisible,
     cleanTemplateOutput, findHeaderTemplate, formatDate, formatHasSeconds, greetingFor, headerColorCss,
-    isHeaderColor, resolvePageHeader,
+    isHeaderColor, resolvePageHeader, templateIsTrue,
 } from './pageHeader';
 
 describe('resolvePageHeader', () => {
@@ -16,6 +16,7 @@ describe('resolvePageHeader', () => {
         expect(resolvePageHeader({ pageHeader: true }, { id: 'home' })).toEqual({
             align: 'left',
             layout: 'auto',
+            scroll: false,
             style: 'colored',
             title: { type: 'clock', format: 'HH:mm', color: 'text' },
             subtitle: { type: 'date', format: 'dddd, D MMMM', color: 'red' },
@@ -155,21 +156,69 @@ describe('page settings over a header turned off for all pages', () => {
 describe('widgets', () => {
     const state = (value, unit) => ({ state: String(value), attributes: unit ? { unit_of_measurement: unit } : {} });
 
+    it('shows no icon for `icon: false`', () => {
+        const [widget] = normalizeWidgets([{ type: 'gauge', entity_id: 'sensor.a', icon: false }]);
+        expect(widget.icon).toBe(false);
+        expect(widgetIcon(widget, state(5, '°C'))).toBeUndefined();
+    });
+
+    it("keeps an open circle's bound templates, refreshed no more often than every 10 seconds", () => {
+        const [gauge, ring] = normalizeWidgets([
+            { type: 'gauge', entity_id: 'sensor.a', min_template: '{{ low }}', max_template: ' ', refresh: 2 },
+            { type: 'ring', entity_id: 'sensor.a', min_template: 5 },
+        ]);
+        expect(gauge).toMatchObject({ min_template: '{{ low }}', refresh: 10 });
+        expect(gauge).not.toHaveProperty('max_template');
+        expect(ring).not.toHaveProperty('min_template');
+    });
+
+    it('keeps a condition template on any widget, and reads its output as true or false', () => {
+        const [plugin] = normalizeWidgets([{ type: 'my-dial', condition_template: '{{ x }}', refresh: 300 }]);
+        expect(plugin).toMatchObject({ condition_template: '{{ x }}', refresh: 300 });
+        expect(['True', ' on ', 'YES', '1'].map(templateIsTrue)).toEqual([true, true, true, true]);
+        expect(['False', 'off', '0', '', undefined].map(templateIsTrue)).toEqual([false, false, false, false, false]);
+    });
+
+    it("keeps an open circle's valid bounds and gradient, and nobody else's", () => {
+        const [gauge, short, ring] = normalizeWidgets([
+            { type: 'gauge', entity_id: 'sensor.a', bounds: true, gradient: ['green', 'nope(', '#ff0000', 'red', 'blue', 'teal', 'pink'] },
+            { type: 'gauge', entity_id: 'sensor.a', bounds: 'yes', gradient: ['green'] },
+            { type: 'my-dial', gradient: 'anything' },
+        ]);
+        expect(gauge).toMatchObject({ bounds: true, gradient: ['green', '#ff0000', 'red', 'blue', 'teal'] });
+        expect(short).not.toHaveProperty('bounds');
+        expect(short).not.toHaveProperty('gradient');
+        expect(ring.gradient).toBe('anything');
+    });
+
     it('keeps valid widgets with their defaults and drops those without an entity', () => {
         expect(normalizeWidgets([
             { type: 'gauge', entity_id: 'sensor.temp', min: -10, max: 30, color: 'teal' },
             { type: 'ring' },
             { entity_id: 'not an id' },
-            { type: 'rocket', entity_id: 'sensor.cpu', color: 'red; x', condition: { operator: 'above', value: 50 } },
+            { type: 'Not A Type', entity_id: 'sensor.cpu', color: 'red; x', condition: { operator: 'above', value: 50 } },
         ])).toEqual([
             { id: 'widget-0', type: 'gauge', entity_id: 'sensor.temp', color: 'teal', min: -10, max: 30 },
             { id: 'widget-3', type: 'ring', entity_id: 'sensor.cpu', color: 'text', min: 0, max: 100, condition: { operator: 'above', value: 50 } },
         ]);
     });
 
+    it("keeps a plugin's widget type and its own settings, with or without an entity", () => {
+        expect(normalizeWidgets([
+            { id: 'p', type: 'printer-progress', printer: 'p2s', steps: [1, 2], color: 'green' },
+            { type: 'rocket', entity_id: 'sensor.cpu', entity_id2: 'bad id', condition: { operator: 'above', value: 1 } },
+            { type: 'rocket', entity_id: 'not an id' },
+            { type: 'rocket', condition: { operator: 'above', value: 1 } },
+        ])).toEqual([
+            { id: 'p', type: 'printer-progress', printer: 'p2s', steps: [1, 2], color: 'green', min: 0, max: 100 },
+            { id: 'widget-1', type: 'rocket', entity_id: 'sensor.cpu', color: 'text', min: 0, max: 100, condition: { operator: 'above', value: 1 } },
+            { id: 'widget-3', type: 'rocket', color: 'text', min: 0, max: 100 },
+        ]);
+    });
+
     it('lists the entities of all widgets in a config', () => {
         const ids = headerWidgetEntityIds({
-            pageHeader: { widgets: [{ entity_id: 'sensor.a' }, { type: 'rectangle', entity_id: 'sensor.b', entity_id2: 'sensor.c' }] },
+            pageHeader: { widgets: [{ entity_id: 'sensor.a' }, { type: 'rectangle', entity_id: 'sensor.b', entity_id2: 'sensor.c' }, { type: 'own-data' }] },
             pages: [{ pageHeader: { widgets: [{ entity_id: 'sensor.d' }] } }, { pageHeader: false }],
         });
         expect([...ids].sort()).toEqual(['sensor.a', 'sensor.b', 'sensor.c', 'sensor.d']);

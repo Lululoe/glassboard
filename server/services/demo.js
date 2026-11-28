@@ -3,7 +3,7 @@ import { HttpError } from '../errors.js';
 import { getGridApps } from './appstatus.js';
 import { graphSettings, hoursOf, makeBuckets, slotsFor } from './haGraph.js';
 import { robotsOf, simplifyValetudoMap } from './haVacuum.js';
-import { cleanTemplateOutput, findHeaderTemplate, headerWidgetEntityIds } from '../../shared/pageHeader.js';
+import { cleanTemplateOutput, findRequestedTemplate, headerWidgetEntityIds } from '../../shared/pageHeader.js';
 import { normalizeKiosk } from '../../shared/kiosk.js';
 import { kioskCall } from './haKiosk.js';
 import {
@@ -961,9 +961,14 @@ function entityState(entityId, index) {
  * simulated number and `{% … %}` blocks left out.
  */
 function demoTemplate(params) {
-    const found = findHeaderTemplate(getConfig(), String(params.page ?? ''), String(params.line ?? ''));
-    if (!found) throw new HttpError(404, 'No template for this header line');
-    const value = String(round(drift(18, 24, 300), 1));
+    const found = findRequestedTemplate(getConfig(), params);
+    if (!found) throw new HttpError(404, 'No template for this part of the header');
+    // A condition is true and false by turns, half a minute each
+    if (params.part === 'condition') return { text: Math.floor(Date.now() / 30_000) % 2 === 0 ? 'True' : 'False' };
+    // A bound gets a whole number: a low one under the simulated sensors, a high one above them
+    const value = params.part === 'min' ? String(round(drift(-5, 5, 300), 0))
+        : params.part === 'max' ? String(round(drift(30, 40, 300), 0))
+            : String(round(drift(18, 24, 300), 1));
     return { text: cleanTemplateOutput(found.template.replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, value)) };
 }
 

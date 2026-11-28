@@ -14,7 +14,7 @@ import {
 } from '../layout.js';
 import {
     ALIGNMENTS, CONDITION_OPERATORS, HEADER_AUTO_HIDE, ENTITY_ID, LAYOUTS, LINE_TYPES, MAX_TEXT_LENGTH, MAX_WIDGETS, MIN_TEMPLATE_REFRESH, STYLES,
-    WIDGET_TYPES, isHeaderColor,
+    MAX_WIDGET_JSON, WIDGET_TYPE, WIDGET_TYPES, isHeaderColor,
 } from '../../shared/pageHeader.js';
 import logger from '../logger.js';
 import { flattenCards } from '../../shared/containerCards.js';
@@ -101,15 +101,16 @@ const headerLine = z.union([z.literal(false), z.string().max(MAX_TEXT_LENGTH), z
 /**
  * A page header widget as the browser saves it. Its entities become readable by the browser,
  * like those of cards added in the browser. Widgets written in config.yaml may have no `id` or
- * `type`, and the browser sends them back as they are.
+ * `type`, and the browser sends them back as they are. A plugin's widget type has settings of its
+ * own, which are kept as they are, within a size limit.
  */
-const headerWidget = z.object({
+const headerWidget = z.looseObject({
     id: z.string().regex(/^[a-z0-9_-]{1,40}$/i).optional(),
-    type: z.enum(WIDGET_TYPES).optional(),
-    entity_id: z.string().regex(ENTITY_ID).max(255),
+    type: z.string().regex(WIDGET_TYPE).max(60).optional(),
+    entity_id: z.string().regex(ENTITY_ID).max(255).optional(),
     entity_id2: z.string().regex(ENTITY_ID).max(255).optional(),
     name: z.string().trim().max(60).optional(),
-    icon: z.string().max(500).optional(),
+    icon: z.union([z.string().max(500), z.literal(false)]).optional(),
     color: z.string().max(100).refine(isHeaderColor, 'is not a color').optional(),
     min: z.number().finite().optional(),
     max: z.number().finite().optional(),
@@ -117,13 +118,19 @@ const headerWidget = z.object({
         operator: z.enum(CONDITION_OPERATORS),
         value: z.union([z.string().max(100), z.number().finite()]),
     }).optional(),
-});
+})
+    .refine(
+        widget => widget.entity_id !== undefined || (widget.type !== undefined && !WIDGET_TYPES.includes(widget.type)),
+        { message: 'needs an entity_id', path: ['entity_id'] },
+    )
+    .refine(widget => JSON.stringify(widget).length <= MAX_WIDGET_JSON, `is larger than ${MAX_WIDGET_JSON} characters`);
 
 /** A page header as the browser saves it: on with the defaults, off, or its options. */
 const pageHeader = z.union([z.boolean(), z.object({
     enabled: z.boolean().optional(),
     align: z.enum(ALIGNMENTS).optional(),
     layout: z.enum(LAYOUTS).optional(),
+    scroll: z.boolean().optional(),
     style: z.enum(STYLES).optional(),
     locale: z.string().trim().min(1).max(35).optional(),
     title: headerLine.optional(),
@@ -244,11 +251,13 @@ router.put('/layout', (req, res, next) => {
         const unknownHeader = Object.keys(sentPageHeaders).find(key => !pageKeys.has(key));
         if (parsed.data.pageHeaders && unknownHeader) throw new HttpError(400, `Unknown page: ${unknownHeader}`);
         const pageHeaders = Object.fromEntries(Object.entries(sentPageHeaders)
+            .map(([key, value]) => [key, stripTemplates(value)])
             .filter(([key]) => pageKeys.has(key))
             .filter(([key, value]) => !deepEqual(value ?? undefined, baseHeaders.get(key)))
             .filter(([key, value]) => value !== null || baseHeaders.get(key) !== undefined));
         const sentHeader = parsed.data.pageHeader;
-        const header = sentHeader === undefined ? previous.pageHeader : sentHeader ?? undefined;
+        // Widgets are loose objects, so bound templates sent with them are dropped here
+        const header = sentHeader === undefined ? previous.pageHeader : stripTemplates(sentHeader) ?? undefined;
         const baseHeader = stripTemplates(getBaseConfig().pageHeader);
 
         // When the header bar hides itself; null goes back to config.yaml

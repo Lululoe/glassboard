@@ -26,7 +26,7 @@ This project was born out of a desire for a dashboard that didn't just function 
 -   **Media Player**: Cover art, playback controls, seeking, and per-speaker volume and grouping for Home Assistant players.
 -   **Vacuum**: Start, stop and dock, fan speed, mop wetness, room selection, consumables, a Valetudo map and camera, for one robot or several.
 -   **Graph**: History of up to eight sensors as lines, (stacked) bars, or this week against last week.
--   **More cards as plugins**: The 3D printer, storage and litter box cards come as the [Glassboard Cards](https://github.com/Lululoe/glassboard-cards) plugin: install `Lululoe/glassboard-cards` in Settings → Plugins (see [Plugins](https://github.com/Lululoe/glassboard/wiki/PLUGINS)).
+-   **More cards as plugins**: Plugins can add cards and page header widgets. The 3D printer, storage and litter box cards come as the [Glassboard Cards](https://github.com/Lululoe/glassboard-cards) plugin: install `Lululoe/glassboard-cards` in Settings → Plugins (see [Plugins](https://github.com/Lululoe/glassboard/wiki/PLUGINS)).
 
 ### 🎬 Media Center
 -   **Unified Media Card**: A powerful, consolidated view for **Sonarr** and **Radarr**.
@@ -46,7 +46,7 @@ This project was born out of a desire for a dashboard that didn't just function 
 -   **Weather**: Daily and hourly forecast from the free [Open-Meteo](https://open-meteo.com) API — no API key or Home Assistant needed.
 -   **App Grid**: Quick launcher for your self-hosted services (Plex, TrueNAS, etc.).
 -   **Global Launcher**: A persistent popup launcher in the header for quick access to apps from anywhere.
--   **Page Header**: An optional clock, date, greeting, text or Home Assistant template above the cards, with lock screen style widgets for Home Assistant entities, for all pages or per page. See [Page Header](docs/HEADER_CONFIGURATION.md#page-header).
+-   **Page Header**: An optional clock, date, greeting, text or Home Assistant template above the cards, with lock screen style widgets for Home Assistant entities (rings, gauges with gradients, numbers and more from plugins), for all pages or per page. See [Page Header](docs/HEADER_CONFIGURATION.md#page-header).
 
 ## Configuration
 

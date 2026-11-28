@@ -3,6 +3,7 @@ import appGrid from './AppGrid/plugin';
 import container from './Container/plugin';
 import git from './Git/plugin';
 import graph from './Graph/plugin';
+import headerWidgets from './HeaderWidgets/plugin';
 import entity from './HomeAssistant/plugin';
 import media from './Media/plugin';
 import mediaPlayer from './MediaPlayer/plugin';
@@ -16,8 +17,8 @@ import weather from './Weather/plugin';
 
 /**
  * The plugins built into Glassboard. Each feature folder has a `plugin.js` that registers its
- * card types the same way a plugin from outside would. To add a card, create it under
- * `src/features/<Name>/` with a `plugin.js`, and list the plugin here.
+ * card (or page header widget) types the same way a plugin from outside would. To add a card,
+ * create it under `src/features/<Name>/` with a `plugin.js`, and list the plugin here.
  * @type {import('../plugins/registry').GlassboardPlugin[]}
  */
 export const builtinPlugins = [
@@ -35,6 +36,7 @@ export const builtinPlugins = [
     git,
     container,
     spacer,
+    headerWidgets,
 ];
 
 // A plugin that fails is skipped and listed in the settings window. Hot module reloading runs
@@ -42,5 +44,6 @@ export const builtinPlugins = [
 loadPlugins(builtinPlugins, { replace: Boolean(import.meta.hot), builtIn: true });
 
 export {
-    getCardComponent, getCardInfo, getCardSizes, getCardTypes, getPluginFailures, getPlugins, useCardTypes, usePluginFailures, usePlugins,
+    getCardComponent, getCardInfo, getCardSizes, getCardTypes, getPluginFailures, getPlugins, getWidgetComponent, getWidgetInfo,
+    getWidgetTypes, useCardTypes, usePluginFailures, usePlugins, useWidgetTypes,
 } from '../plugins/registry';

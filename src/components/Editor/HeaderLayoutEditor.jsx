@@ -32,7 +32,7 @@ const LAYOUT_HINTS = {
 /**
  * The arrangement fields: style, alignment, where the widgets go and the language of names.
  * @param {Object} props
- * @param {{align: string, layout: string, style: string, locale: string}} props.form - The arrangement.
+ * @param {{align: string, layout: string, scroll: boolean, style: string, locale: string}} props.form - The arrangement.
  * @param {(patch: Object) => void} props.onChange - Receives changed fields.
  * @returns {JSX.Element} The fields.
  */
@@ -53,6 +53,14 @@ function ArrangementFields({ form, onChange }) {
                 options={LAYOUT_OPTIONS}
                 onChange={(layout) => onChange({ layout })}
                 hint={LAYOUT_HINTS[form.layout]}
+            />
+            <ToggleField
+                label="Scroll widgets"
+                checked={!!form.scroll}
+                onChange={(scroll) => onChange({ scroll })}
+                hint={form.scroll
+                    ? 'One row that scrolls sideways instead of wrapping. While editing, it wraps.'
+                    : 'Widgets that don\'t fit wrap into more rows.'}
             />
             <TextField
                 label="Language"

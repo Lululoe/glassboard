@@ -130,7 +130,7 @@ function mergeSettings(global, page) {
  * The header a page shows, with every option filled in.
  * @param {Object} config - The dashboard configuration.
  * @param {Object} [page] - The page; iframe pages have no header.
- * @returns {{align: string, layout: string, style: string, locale?: string, title: Object|null, subtitle: Object|null, widgets: Array<Object>}|null}
+ * @returns {{align: string, layout: string, scroll: boolean, style: string, locale?: string, title: Object|null, subtitle: Object|null, widgets: Array<Object>}|null}
  *   The header, or null when it is off.
  */
 export function resolvePageHeader(config, page) {
@@ -140,6 +140,7 @@ export function resolvePageHeader(config, page) {
     const header = {
         align: ALIGNMENTS.includes(settings.align) ? settings.align : 'left',
         layout: LAYOUTS.includes(settings.layout) ? settings.layout : 'auto',
+        scroll: settings.scroll === true,
         style: STYLES.includes(settings.style) ? settings.style : 'colored',
         title: normalizeLine(settings.title, 'title'),
         subtitle: normalizeLine(settings.subtitle, 'subtitle'),
@@ -164,6 +165,40 @@ export function findHeaderTemplate(config, key, line) {
     if (!page) return null;
     const found = resolvePageHeader(config, page)?.[line];
     return found?.type === 'template' && found.template ? { template: found.template, refresh: found.refresh } : null;
+}
+
+/**
+ * Finds a widget's template in the header of a page, as findHeaderTemplate does for lines: the
+ * server only renders templates in its own config.
+ * @param {Object} config - The dashboard configuration.
+ * @param {string} key - The page key.
+ * @param {string} id - The widget's id.
+ * @param {string} part - `condition`, or an open ring's bound: `min` or `max`.
+ * @returns {{template: string, refresh: number}|null} The template, or null when there is none.
+ */
+export function findWidgetTemplate(config, key, id, part) {
+    if (!WIDGET_TEMPLATE_PARTS.includes(part)) return null;
+    const pages = Array.isArray(config?.pages) ? config.pages : [{ id: 'default' }];
+    const page = pages.find((p, index) => String(p?.id ?? index) === String(key));
+    if (!page) return null;
+    const widget = resolvePageHeader(config, page)?.widgets
+        .find(w => w.id === id && (part === 'condition' || w.type === 'gauge'));
+    const template = widget?.[`${part}_template`];
+    return template ? { template, refresh: widget.refresh ?? DEFAULT_TEMPLATE_REFRESH } : null;
+}
+
+/**
+ * Finds the template a request names: a page header line's (`line`), or a widget's (`widget`
+ * and `part`).
+ * @param {Object} config - The dashboard configuration.
+ * @param {{page?: *, line?: *, widget?: *, part?: *}} params - The request.
+ * @returns {{template: string, refresh: number}|null} The template, or null when there is none.
+ */
+export function findRequestedTemplate(config, params) {
+    const page = String(params.page ?? '');
+    return params.widget !== undefined
+        ? findWidgetTemplate(config, page, String(params.widget), String(params.part ?? ''))
+        : findHeaderTemplate(config, page, String(params.line ?? ''));
 }
 
 /**
@@ -253,46 +288,130 @@ export function formatHasSeconds(format) {
 /* ---------- Widgets ---------- */
 
 /**
- * Widget types: `ring` (a closed ring filled to the value), `gauge` (an open ring with a dot at
- * the value), `number` (icon and value, no ring) and `rectangle` (one or two values, three
- * circles wide).
+ * The widget types that come with Glassboard: `ring` (a closed ring filled to the value),
+ * `gauge` (an open ring with a dot at the value), `number` (icon and value, no ring) and
+ * `rectangle` (one or two values, three circles wide). Plugins add more.
  */
 export const WIDGET_TYPES = ['ring', 'gauge', 'number', 'rectangle'];
+/** What a widget type looks like: lowercase letters, digits, `-` and `_`, as card types. */
+export const WIDGET_TYPE = /^[a-z][a-z0-9_-]*$/;
 /** Conditions a widget can be shown under, compared with its entity's state. */
 export const CONDITION_OPERATORS = ['above', 'below', 'equals', 'not_equals'];
 /** Most widgets a header can have. */
 export const MAX_WIDGETS = 24;
+/** Most characters a widget's settings may take as JSON, since a plugin's own aren't known. */
+export const MAX_WIDGET_JSON = 4096;
 /** What an entity id looks like: `domain.object_id`. */
 export const ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/;
+/** Settings every widget has; the others belong to its type. */
+export const SHARED_WIDGET_FIELDS = ['id', 'type', 'entity_id', 'entity_id2', 'name', 'icon', 'color', 'condition'];
 
 /**
- * A widget with every option checked and filled in.
+ * A widget with every shared option checked and filled in. A widget of a type Glassboard
+ * doesn't know, from a plugin, keeps its type and its own settings; it needs an entity only if
+ * it is one of the built-in types.
  * @param {*} value - The widget as configured.
  * @param {number} index - Its position, for an id when it has none.
- * @returns {Object|null} `{id, type, entity_id, entity_id2?, name?, icon?, color, min, max, condition?}`,
- *   or null when it has no valid entity.
+ * @returns {Object|null} `{id, type, entity_id?, entity_id2?, name?, icon?, color, min, max, condition?, ...own}`,
+ *   or null when it isn't valid.
  */
 export function normalizeWidget(value, index) {
-    if (!isPlainObject(value) || typeof value.entity_id !== 'string' || !ENTITY_ID.test(value.entity_id)) return null;
+    if (!isPlainObject(value)) return null;
+    const type = typeof value.type === 'string' && WIDGET_TYPE.test(value.type) ? value.type : 'ring';
+    const hasEntity = typeof value.entity_id === 'string' && ENTITY_ID.test(value.entity_id);
+    if (!hasEntity && (WIDGET_TYPES.includes(type) || value.entity_id !== undefined)) return null;
     const number = (v, fallback) => (Number.isFinite(Number(v)) && v !== '' && v !== null ? Number(v) : fallback);
+    const own = Object.fromEntries(Object.entries(value).filter(([key]) => !SHARED_WIDGET_FIELDS.includes(key)));
+    /** @type {Object<string, *>} */
     const widget = {
+        ...own,
         id: typeof value.id === 'string' && value.id ? value.id : `widget-${index}`,
-        type: WIDGET_TYPES.includes(value.type) ? value.type : 'ring',
-        entity_id: value.entity_id,
+        type,
         color: isHeaderColor(value.color) ? value.color.trim() : 'text',
         min: number(value.min, 0),
         max: number(value.max, 100),
     };
+    if (hasEntity) widget.entity_id = value.entity_id;
     if (typeof value.entity_id2 === 'string' && ENTITY_ID.test(value.entity_id2)) widget.entity_id2 = value.entity_id2;
     if (typeof value.name === 'string' && value.name.trim()) widget.name = value.name.trim().slice(0, 60);
     if (typeof value.icon === 'string' && value.icon) widget.icon = value.icon.slice(0, 500);
+    // `false` shows no icon at all
+    if (value.icon === false) widget.icon = false;
+    // Templates config.yaml gives: a condition for every widget, the bounds for open rings
+    WIDGET_TEMPLATE_KEYS.forEach(key => delete widget[key]);
+    const conditionTemplate = templateText(value.condition_template);
+    if (conditionTemplate) widget.condition_template = conditionTemplate;
+    if (type === 'gauge') {
+        delete widget.bounds;
+        delete widget.gradient;
+        Object.assign(widget, gaugeSettings(value));
+    }
+    if (WIDGET_TEMPLATE_KEYS.some(key => widget[key])) {
+        delete widget.refresh;
+        const refresh = Number(value.refresh);
+        if (Number.isFinite(refresh) && value.refresh !== null && value.refresh !== '') widget.refresh = Math.max(MIN_TEMPLATE_REFRESH, refresh);
+    }
     const condition = value.condition;
-    if (isPlainObject(condition) && CONDITION_OPERATORS.includes(condition.operator)
+    if (hasEntity && isPlainObject(condition) && CONDITION_OPERATORS.includes(condition.operator)
         && (typeof condition.value === 'string' || typeof condition.value === 'number')) {
         widget.condition = { operator: condition.operator, value: condition.value };
     }
     return widget;
 }
+
+/** An open ring's bounds that config.yaml can give as Home Assistant templates, like the lines. */
+export const BOUND_TEMPLATE_KEYS = ['min_template', 'max_template'];
+
+/**
+ * Every widget setting that is a Home Assistant template: the bounds of open rings, and the
+ * condition any widget can have. Only config.yaml sets them; the server renders them.
+ */
+export const WIDGET_TEMPLATE_KEYS = [...BOUND_TEMPLATE_KEYS, 'condition_template'];
+
+/** Parts of a widget whose template the browser can ask for. */
+export const WIDGET_TEMPLATE_PARTS = ['min', 'max', 'condition'];
+
+/** Most colors in an open ring's gradient. */
+export const MAX_GRADIENT_COLORS = 5;
+
+/**
+ * An open ring's own settings, cleaned: `bounds` shows its lowest and highest values, and
+ * `gradient` is two to MAX_GRADIENT_COLORS header colors along its arc, and `min_template` and
+ * `max_template` render its bounds. Invalid ones are left out.
+ * @param {Object} value - The widget as configured.
+ * @returns {Object<string, *>} The valid settings.
+ */
+function gaugeSettings(value) {
+    const colors = Array.isArray(value.gradient)
+        ? value.gradient.filter(isHeaderColor).map(c => c.trim()).slice(0, MAX_GRADIENT_COLORS)
+        : [];
+    /** @type {Object<string, *>} */
+    const settings = {};
+    if (value.bounds === true) settings.bounds = true;
+    if (colors.length >= 2) settings.gradient = colors;
+    BOUND_TEMPLATE_KEYS.forEach((key) => {
+        const template = templateText(value[key]);
+        if (template) settings[key] = template;
+    });
+    return settings;
+}
+
+/**
+ * A template as configured, cut to MAX_TEMPLATE_LENGTH.
+ * @param {*} value - The value.
+ * @returns {string|undefined} The template, or undefined when there is none.
+ */
+function templateText(value) {
+    return typeof value === 'string' && value.trim() ? value.slice(0, MAX_TEMPLATE_LENGTH) : undefined;
+}
+
+/**
+ * Whether rendered template output means yes, as Home Assistant writes it: `True`, `on`, `yes`
+ * or `1`, ignoring case.
+ * @param {*} text - The output.
+ * @returns {boolean} Whether it is true.
+ */
+export const templateIsTrue = (text) => typeof text === 'string' && /^(true|on|yes|1)$/i.test(text.trim());
 
 /**
  * The widgets of a header setting.
@@ -315,7 +434,7 @@ export function headerWidgetEntityIds(config) {
     const add = (setting) => {
         if (!isPlainObject(setting)) return;
         normalizeWidgets(setting.widgets).forEach((w) => {
-            ids.add(w.entity_id);
+            if (w.entity_id) ids.add(w.entity_id);
             if (w.entity_id2) ids.add(w.entity_id2);
         });
     };
@@ -397,6 +516,7 @@ const CLASS_ICONS = {
  * @returns {string|undefined} The icon.
  */
 export function widgetIcon(widget, state) {
+    if (widget.icon === false) return undefined;
     return widget.icon
         || state?.icon
         || CLASS_ICONS[state?.attributes?.device_class]

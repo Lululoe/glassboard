@@ -33,6 +33,27 @@ describe('page header templates', () => {
         expect(JSON.parse(init.body)).toEqual({ template: TEMPLATE });
     });
 
+    it("renders a widget's condition or an open ring's bound, found by page, widget and part", async () => {
+        setConfig({
+            services: { homeassistant: { url: 'http://ha.local/', token: 'tkn' } },
+            pageHeader: { widgets: [
+                { id: 'g', type: 'gauge', entity_id: 'sensor.t', max_template: '{{ high }}' },
+                { id: 'r', type: 'ring', entity_id: 'sensor.t', max_template: '{{ ring }}', condition_template: "{{ is_state('sun.sun', 'below_horizon') }}" },
+            ] },
+            pages: [{ id: 'home' }],
+        });
+        await expect(handleHaRequest({ endpoint: 'template', page: 'home', widget: 'g', part: 'max' })).resolves.toEqual({ text: '12.5 °C' });
+        expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ template: '{{ high }}' });
+        // Any widget can have a condition template
+        await expect(handleHaRequest({ endpoint: 'template', page: 'home', widget: 'r', part: 'condition' })).resolves.toEqual({ text: '12.5 °C' });
+        expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ template: '{{ is_state(\'sun.sun\', \'below_horizon\') }}' });
+        // Only bounds of open rings that config.yaml gives a template
+        for (const params of [{ widget: 'g', part: 'min' }, { widget: 'r', part: 'max' }, { widget: 'g', part: 'template' }, { widget: 'x', part: 'max' }, { widget: 'g', part: 'condition' }]) {
+            await expect(handleHaRequest({ endpoint: 'template', page: 'home', ...params })).rejects.toMatchObject({ status: 404 });
+        }
+        expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
     it('never renders a template sent by the browser', async () => {
         await expect(handleHaRequest({ endpoint: 'template', page: 'home', line: 'title', template: '{{ 1 }}' }))
             .rejects.toMatchObject({ status: 404 });

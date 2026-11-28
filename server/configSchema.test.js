@@ -46,7 +46,7 @@ describe('validateConfig', () => {
 
     it('accepts page headers and reports invalid header options', () => {
         expect(validateConfig({
-            pageHeader: { align: 'center', layout: 'stacked', title: { type: 'clock', format: 'HH:mm', color: '#fff' }, subtitle: false },
+            pageHeader: { align: 'center', layout: 'stacked', scroll: true, title: { type: 'clock', format: 'HH:mm', color: '#fff' }, subtitle: false },
             pages: [{ id: 'home', pageHeader: false }, { id: 'more', pageHeader: { title: 'Hello' } }],
         })).toEqual([]);
 
@@ -58,6 +58,15 @@ describe('validateConfig', () => {
         expect(problems.some(p => p.startsWith('pageHeader.title:'))).toBe(true);
         expect(problems.some(p => p.startsWith('pageHeader.subtitle'))).toBe(true);
         expect(problems.some(p => p.startsWith('pages[0].pageHeader'))).toBe(true);
+    });
+
+    it("accepts a plugin's widgets, and needs an entity only for the built-in ones", () => {
+        expect(validateConfig({
+            pageHeader: { widgets: [{ type: 'printer-progress', printer: 'p2s' }, { entity_id: 'sensor.a' }, { type: 'rocket', entity_id: 'sensor.b' }] },
+        })).toEqual([]);
+        const problems = validateConfig({ pageHeader: { widgets: [{ type: 'gauge' }, { type: 'Bad Type', entity_id: 'sensor.a' }] } });
+        expect(problems.some(p => p.startsWith('pageHeader.widgets[0].entity_id:'))).toBe(true);
+        expect(problems.some(p => p.startsWith('pageHeader.widgets[1].type:'))).toBe(true);
     });
 
     it('accepts the header bar auto-hide modes only', () => {

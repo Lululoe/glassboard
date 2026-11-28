@@ -23,5 +23,7 @@ export { useCardNotice } from '../context/notices';
 export { formatFullTime, formatRelativeTime, formatUsage, plural } from '../lib/format';
 export { usageLevel } from '../components/Shared/usageLevel';
 export { colorOf as chartColor } from '../features/Graph/graphModel';
+export { WIDGET_SIZE, WidgetGauge, WidgetRing } from '../features/HeaderWidgets/WidgetRings';
+export { formatStateValue, headerColorCss, widgetFraction, widgetIcon } from '../../shared/pageHeader';
 
 export { version as GLASSBOARD_VERSION } from '../../package.json';
