@@ -2,13 +2,13 @@ import express from 'express';
 import { HttpError } from '../errors.js';
 import { demoKioskAvatar, isDemoMode } from '../services/demo.js';
 import { fetchArtwork, fetchKioskAvatar } from '../services/homeassistant.js';
-import { getBaseConfig } from '../config.js';
+import { getBaseConfig, withPreviewCards } from '../config.js';
 import { installPreview, previewPlugin, previewUpdate, removePlugin } from '../plugins/installer.js';
 import { pluginsDir } from '../plugins/loader.js';
 import { GLASSBOARD_VERSION } from '../plugins/version.js';
 import { demoHandlers, plugins, serviceHandlers } from '../services/index.js';
 import logger from '../logger.js';
-import { assertEditable, editingBlocked, hasEditKey } from '../editAccess.js';
+import { assertEditable, editingBlocked, editingEnabled, hasEditKey } from '../editAccess.js';
 import { mdiNames, mdiSvg } from '../services/mdi.js';
 
 const router = express.Router();
@@ -78,7 +78,7 @@ router.get('/icons/mdi/:file', async (req, res, next) => {
 router.post('/', async (req, res, next) => {
     try {
         if (!req.is('application/json')) throw new HttpError(415, 'Send the request as JSON');
-        const params = { ...req.body };
+        const { preview_cards: preview, ...params } = { ...req.body };
         const { service } = params;
 
         if (!service) throw new HttpError(400, 'Service parameter required');
@@ -86,7 +86,9 @@ router.post('/', async (req, res, next) => {
         const handlers = isDemoMode() ? demoHandlers : serviceHandlers;
         if (!Object.hasOwn(handlers, service)) throw new HttpError(404, `Unknown service: ${service}`);
 
-        res.json(await handlers[service](params));
+        // While editing, cards not saved yet load their data too; without the edit key only saved cards do
+        const cards = preview !== undefined && editingEnabled() && hasEditKey(req) ? preview : undefined;
+        res.json(await withPreviewCards(cards, () => handlers[service](params)));
     } catch (err) {
         next(err);
     }

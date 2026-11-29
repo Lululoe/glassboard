@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Monitor, Smartphone, Tablet } from 'lucide-react';
 import yaml from 'js-yaml';
 import { PageActiveContext } from '../../context/pageActive';
+import { setPreviewCards } from '../../lib/api';
 import { getCardComponent, getCardInfo, getCardSizes } from '../../features/registry';
 import CardErrorBoundary from '../Grid/CardErrorBoundary';
 import { DEVICES, MAX_ROWS, SIZES, isSubTile, rowSpanOf, sizeOf, usableSizes, withRows, withSize } from '../Grid/gridLayout';
@@ -77,6 +78,13 @@ const CardPreview = ({ config, globalConfig }) => {
         ...(config.tileSize ? { tileSize: config.tileSize } : { colSpan: config.colSpan }),
         ...(config.rowSpan ? { rowSpan: config.rowSpan } : {}),
     };
+
+    // The preview loads its data with the settings being edited. A layout effect, so it is in
+    // place before the card's own effects fetch.
+    useLayoutEffect(() => {
+        setPreviewCards('editor', [settled]);
+        return () => setPreviewCards('editor', null);
+    }, [settled]);
 
     return (
         <Stage width={box.width} height={box.height}>

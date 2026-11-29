@@ -63,7 +63,8 @@ can go:
   settings, in three tabs. **Settings** has the card's options, grouped into sections; lists such as sensors, rooms
   or presets show one row per item, which opens to edit it and can be moved up or down or removed. **Layout** has the
   card's size and the screen sizes it is shown on. **YAML** edits every option of the card, exactly as in
-  `config.yaml`. The card can also be removed here.
+  `config.yaml`. The card can also be removed here. New and changed cards load their data right away, in the
+  preview and on the dashboard, before **Done** saves them.
 - **Change an icon**: tap the icon in a card's header (it has a small pencil badge) to pick its icon, color and
   background.
 - **Add a page**: the **+** next to the page dots at the bottom, or **Add page** in **Settings** → **Page** or

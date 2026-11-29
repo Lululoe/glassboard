@@ -49,6 +49,7 @@ change things, so they can't be reached through a link, an image or a form on an
 |------|------|-------------|
 | `service` | string | Required. One of the services below. |
 | `...params` | mixed | Service-specific parameters. |
+| `preview_cards` | array | Optional. Unsaved cards to check the request against, sent by the dashboard while it is being edited. Only used with the edit key (`X-Glassboard-Edit`) while editing is on, and only for that request; draft cards replace saved cards with the same id. Ignored otherwise, so the request is checked against the saved cards. |
 
 Services are added by plugins, listed in `server/plugins/builtin.js` (see [Creating New Cards](CREATING_NEW_CARDS.md#5-add-a-backend-service-optional)).
 

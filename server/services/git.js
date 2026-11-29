@@ -173,7 +173,9 @@ export async function handleGitRequest({ cardId }) {
     const card = cardId !== undefined ? findCard(cardId) : undefined;
     if (!card || card.type !== 'git') throw new HttpError(404, `Git card not found: ${cardId}`);
 
-    const cached = cache.get(card.id);
+    // Keyed by the settings too, so a card previewed while editing never answers for the saved one
+    const cacheKey = JSON.stringify([card.id, card.repositories || card.repos, card.filterLabels || card.labels, card.filterStatus || card.status]);
+    const cached = cache.get(cacheKey);
     if (cached && Date.now() - cached.timestamp < CACHE_DURATION) return cached.data;
 
     const repos = (card.repositories || card.repos || []).map(normalizeRepo).filter(Boolean);
@@ -194,7 +196,7 @@ export async function handleGitRequest({ cardId }) {
         prs,
         stats: { count: prs.length, open: prs.filter(p => p.state === 'open').length },
     };
-    cache.set(card.id, { timestamp: Date.now(), data });
+    cache.set(cacheKey, { timestamp: Date.now(), data });
     return data;
 }
 

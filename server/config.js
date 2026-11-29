@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'fs';
 import path from 'path';
 import yaml from 'js-yaml';
@@ -253,9 +254,44 @@ export function setConfig(config, base = config) {
  * @returns {Array<Object>} All configured cards.
  */
 export function getAllCards() {
+    const saved = savedCards();
+    const preview = previewCards.getStore();
+    if (!preview) return saved;
+    const previewIds = new Set(preview.map(card => String(card.id)));
+    return [...preview, ...saved.filter(card => !previewIds.has(String(card.id)))];
+}
+
+/**
+ * Every card in the saved configuration, flattened across pages and container cards.
+ * @returns {Array<Object>} The saved cards.
+ */
+function savedCards() {
     if (Array.isArray(CONFIG.pages)) return flattenCards(CONFIG.pages.flatMap(p => p.cards || []));
     if (Array.isArray(CONFIG.cards)) return flattenCards(CONFIG.cards);
     return [];
+}
+
+/** Draft cards an editor previews, for the request being answered. */
+const previewCards = new AsyncLocalStorage();
+
+/** Most draft cards one request may preview. */
+export const MAX_PREVIEW_CARDS = 500;
+
+/**
+ * Runs `fn` with the cards of an unsaved draft added to the configuration, so cards that are
+ * being edited can load their data before the draft is saved. Draft cards replace saved cards
+ * with the same id. Only for requests that carry the edit key: whoever has it could save the
+ * draft anyway, so previewing it allows nothing more.
+ * @template T
+ * @param {unknown} cards - The draft's cards; anything that isn't a list of cards is ignored.
+ * @param {() => T} fn - Answers the request.
+ * @returns {T} What `fn` returns.
+ */
+export function withPreviewCards(cards, fn) {
+    if (!Array.isArray(cards) || cards.length === 0) return fn();
+    const valid = flattenCards(cards.filter(card => isPlainObject(card) && card.id !== undefined && typeof card.type === 'string'));
+    if (valid.length === 0 || valid.length > MAX_PREVIEW_CARDS) return fn();
+    return previewCards.run(valid, fn);
 }
 
 /**

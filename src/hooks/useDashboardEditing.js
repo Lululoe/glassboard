@@ -1,7 +1,7 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useLayoutEffect, useState } from 'react';
 import { getCardInfo } from '../features/registry';
 import { flattenCards } from '../../shared/containerCards';
-import { resetLayout, restoreLayout, saveLayout } from '../lib/api';
+import { resetLayout, restoreLayout, saveLayout, setPreviewCards } from '../lib/api';
 
 /**
  * Returns the key a page is saved under: its id, or its index.
@@ -95,6 +95,13 @@ export function useDashboardEditing(config, pages) {
     };
 
     const cardsOf = (page, idx) => drafts?.[pageKey(page, idx)] ?? page.cards;
+
+    // Cards of the draft load their data before it is saved. A layout effect, so it is in place
+    // before the cards' own effects fetch.
+    useLayoutEffect(() => {
+        setPreviewCards('draft', drafts ? Object.values(drafts).flat() : null);
+    }, [drafts]);
+    useLayoutEffect(() => () => setPreviewCards('draft', null), []);
 
     const start = () => {
         setStatus(null);

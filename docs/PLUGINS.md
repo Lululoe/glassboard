@@ -287,6 +287,10 @@ export function setup(ctx) {
 Take what a service acts on from the card's settings (`findCard(cardId)`), never from the request, so a request
 can't reach entities or hosts the dashboard's owner didn't configure.
 
+While someone edits the dashboard, `findCard` and `getAllCards` also return the unsaved cards of their draft, for
+their requests only, so new and changed cards load their data before **Done**. Key any cache by the card's settings
+as well as its id, so a previewed card never answers for the saved one.
+
 The server module can import Node's built-in modules. It can't import npm packages Glassboard doesn't have:
 bundle them into the file.
 

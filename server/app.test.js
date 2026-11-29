@@ -12,6 +12,12 @@ vi.mock('./services/index.js', async () => {
             transmission: vi.fn(async () => ({ source: 'transmission' })),
             forbidden: vi.fn(async () => { throw new HttpError(403, 'Entity not authorized'); }),
             broken: vi.fn(async () => { throw new Error('boom'); }),
+            card: vi.fn(async (params) => {
+                const { findCard } = await import('./config.js');
+                const card = findCard(params.card_id);
+                if (!card) throw new HttpError(403, `Not a card: ${params.card_id}`);
+                return { card, params };
+            }),
         },
         demoHandlers: {},
         plugins: { plugins: [], failed: [], routers: [], find: () => undefined },
@@ -109,6 +115,52 @@ describe('API app', () => {
 
         expect((await request(server).get('/api/icons/mdi/not-an-icon-at-all.svg')).status).toBe(404);
         expect((await request(server).get('/api/icons/mdi/Light_bulb.svg')).status).toBe(404);
+    });
+
+    describe('previewing unsaved cards', () => {
+        const saved = { config: getConfig(), base: getBaseConfig() };
+        const draft = [{ id: 'new-graph', type: 'graph', entities: ['sensor.a'] }];
+
+        beforeAll(() => setConfig(
+            { ...saved.config, pages: [{ cards: [{ id: 'old', type: 'graph', entities: ['sensor.old'] }] }] },
+            { ...saved.base, editable: true },
+        ));
+        afterAll(() => setConfig(saved.config, saved.base));
+
+        it('loads data for draft cards with the edit key, and leaves preview_cards out of the params', async () => {
+            const res = await asEditor(server).post('/api').send({ service: 'card', card_id: 'new-graph', preview_cards: draft });
+            expect(res.status).toBe(200);
+            expect(res.body.card).toEqual(draft[0]);
+            expect(res.body.params).toEqual({ service: 'card', card_id: 'new-graph' });
+        });
+
+        it('lets a draft card replace the saved one with the same id', async () => {
+            const changed = [{ id: 'old', type: 'graph', entities: ['sensor.new'] }];
+            const res = await asEditor(server).post('/api').send({ service: 'card', card_id: 'old', preview_cards: changed });
+            expect(res.body.card.entities).toEqual(['sensor.new']);
+        });
+
+        it('ignores draft cards without the edit key, or while editing is off', async () => {
+            const res = await request(server).post('/api').send({ service: 'card', card_id: 'new-graph', preview_cards: draft });
+            expect(res.status).toBe(403);
+
+            setConfig(getConfig(), { ...getBaseConfig(), editable: false });
+            const off = await asEditor(server).post('/api').send({ service: 'card', card_id: 'new-graph', preview_cards: draft });
+            expect(off.status).toBe(403);
+            setConfig(getConfig(), { ...getBaseConfig(), editable: true });
+        });
+
+        it('only previews for the request that sent them', async () => {
+            await asEditor(server).post('/api').send({ service: 'card', card_id: 'new-graph', preview_cards: draft });
+            const later = await request(server).post('/api').send({ service: 'card', card_id: 'new-graph' });
+            expect(later.status).toBe(403);
+            expect((await request(server).post('/api').send({ service: 'card', card_id: 'old' })).status).toBe(200);
+        });
+
+        it('ignores draft cards that are not cards', async () => {
+            const res = await asEditor(server).post('/api').send({ service: 'card', card_id: 'x', preview_cards: [{ id: 'x' }, 'x', null] });
+            expect(res.status).toBe(403);
+        });
     });
 
     describe('installing plugins', () => {

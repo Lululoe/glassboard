@@ -17,13 +17,44 @@ export class ApiError extends Error {
 
 const inflight = new Map();
 
+/** @type {Map<string, Array<Object>>} Unsaved cards to preview, per source (the draft, the card editor) */
+const previewSources = new Map();
+
+/**
+ * Sets the unsaved cards a source previews, or clears them with null. While any are set, each
+ * service call sends them along with the edit key, so the server loads data for cards that
+ * aren't saved yet. Cards of a source set later win over those with the same id set earlier.
+ * @param {string} source - Who previews them, e.g. 'draft' or 'editor'.
+ * @param {Array<Object>|null} cards - The cards.
+ */
+export function setPreviewCards(source, cards) {
+    previewSources.delete(source);
+    if (Array.isArray(cards) && cards.length > 0) previewSources.set(source, cards);
+}
+
+/**
+ * The cards all sources preview, each id once.
+ * @returns {Array<Object>|null} The cards, or null when nothing is previewed.
+ */
+export function getPreviewCards() {
+    if (previewSources.size === 0) return null;
+    const byId = new Map();
+    previewSources.forEach(cards => cards.forEach(card => {
+        if (card?.id === undefined) return;
+        byId.delete(String(card.id));
+        byId.set(String(card.id), card);
+    }));
+    return byId.size > 0 ? [...byId.values()] : null;
+}
+
 /**
  * Sends a request to the central `/api` endpoint.
  * @param {string} body - JSON request body.
+ * @param {boolean} [withEditKey=false] - Send the edit key, for a request that previews unsaved cards.
  * @returns {Promise<*>} Parsed response data.
  */
-async function post(body) {
-    const res = await fetch('/api', {
+async function post(body, withEditKey = false) {
+    const res = await (withEditKey ? editFetch : fetch)('/api', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body,
@@ -42,9 +73,10 @@ async function post(body) {
  * @returns {Promise<*>} The service's response data.
  */
 export function callService(service, params = {}) {
-    const body = JSON.stringify({ ...params, service });
+    const preview = getPreviewCards();
+    const body = JSON.stringify({ ...params, service, ...(preview ? { preview_cards: preview } : {}) });
     if (!inflight.has(body)) {
-        inflight.set(body, post(body).finally(() => inflight.delete(body)));
+        inflight.set(body, post(body, preview !== null).finally(() => inflight.delete(body)));
     }
     return inflight.get(body);
 }
