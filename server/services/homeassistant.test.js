@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { setConfig } from '../config.js';
-import { controlCalls, fetchArtwork, handleHaRequest, mediaControlCall, resetControlCache } from './homeassistant.js';
+import { controlCalls, fetchArtwork, getValidEntityIds, handleHaRequest, mediaControlCall, resetControlCache } from './homeassistant.js';
 
 const okResponse = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => '' });
 
@@ -317,6 +317,19 @@ describe('Home Assistant cover, fan and switch dialogs', () => {
         const { off_at: offAt } = await handleHaRequest({ endpoint: 'control', entity_id: 'switch.plug', action: 'off_timer', minutes: 15 });
         expect(offAt).toBeGreaterThan(Date.now());
         expect((await handleHaRequest({ endpoint: 'details', entity_id: 'switch.plug' })).switch.off_at).toBe(offAt);
+    });
+
+    it('uses the power and energy sensors set on the card', async () => {
+        states['sensor.meter_power'] = { state: '42', attributes: { unit_of_measurement: 'W', device_class: 'power' } };
+        setConfig({
+            services: { homeassistant: { url: 'http://ha.local', token: 'tkn' } },
+            pages: [{ cards: [{ id: 'd', type: 'hacontrol', data: { entities: [{ entity_id: 'switch.plug', power: 'sensor.meter_power' }] } }] }],
+        });
+        expect(getValidEntityIds().has('sensor.meter_power')).toBe(true);
+        const details = await handleHaRequest({ endpoint: 'details', entity_id: 'switch.plug' });
+        expect(details.switch.power?.state).toBe('42');
+        expect(details.switch.energy).toBeNull();
+        delete states['sensor.meter_power'];
     });
 
     it('sends cover and fan actions to their services', async () => {

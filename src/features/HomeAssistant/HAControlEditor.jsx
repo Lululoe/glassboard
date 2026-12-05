@@ -83,6 +83,29 @@ const HAControlEditor = ({ config, onChange }) => {
                     hint="The color of the icon while the entity is on. Other actions and attributes can be set in YAML."
                 />
             </Group>
+            {/^(switch|input_boolean)\./.test(entity.entity_id || '') && (
+                <Group
+                    title="Meters"
+                    description="Shown in the pop-up. Left empty, the power and energy sensors of the switch's device are used."
+                >
+                    <EntityPicker
+                        label="Power"
+                        value={entity.power}
+                        onChange={set('power')}
+                        domains={['sensor']}
+                        filter={e => e.device_class === 'power'}
+                        placeholder="sensor.plug_power"
+                    />
+                    <EntityPicker
+                        label="Energy"
+                        value={entity.energy}
+                        onChange={set('energy')}
+                        domains={['sensor']}
+                        filter={e => e.device_class === 'energy'}
+                        placeholder="sensor.plug_energy"
+                    />
+                </Group>
+            )}
         </>
     );
 };

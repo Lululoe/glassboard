@@ -434,6 +434,8 @@ the card, without a card around it: white while the entity is on, with the mater
 | `color` | string | Highlight color when active. Covers default to lavender and standing desks to mint. |
 | `on_action` | object | `{ service: 'domain.service' }` to call when turning on. |
 | `off_action` | object | `{ service: 'domain.service' }` to call when turning off. |
+| `power` | string | Switches only: the power sensor the pop-up shows (e.g. `sensor.plug_power`). Defaults to the `power` sensor of the switch's device. |
+| `energy` | string | Switches only: the energy sensor the pop-up counts today's use from (e.g. `sensor.plug_energy`). Defaults to the `energy` sensor of the switch's device. |
 | `dialog` | boolean | Set to `false` to switch the entity from its tile instead of opening the control dialog. |
 | `sources` | array | Media players only: the inputs the dialog offers, in this order, as `{ source, name, icon }`. `source` is the input as Home Assistant names it, `name` and `icon` are optional. Without it, every input of the player is offered. |
 
@@ -449,8 +451,8 @@ on what the entity can do, as Home Assistant reports it:
 - **White lights**: white presets, temperature, brightness and power.
 - **Dimmable lights**: brightness and power.
 - **Lights that only switch**: one large power button.
-- **Switches** (and `input_boolean`): a large power button; the power and energy sensors of the switch's device in
-  Home Assistant (e.g. a smart plug's) when it has them; how long it was on in each of the last 24 hours, one box per
+- **Switches** (and `input_boolean`): a large power button; the power and energy sensors set with `power` and
+  `energy`, or else those of the switch's device in Home Assistant (e.g. a smart plug's) when it has them; how long it was on in each of the last 24 hours, one box per
   hour like GitHub's activity graph; and **Turn off in** 15 min, 30 min or 1 h. The timer is kept by the Glassboard
   server and is lost when it restarts.
 - **Fans**: the speed as a slider (and Low … Max buttons for fans with up to five speeds), the fan's preset modes,

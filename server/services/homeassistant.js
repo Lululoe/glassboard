@@ -10,7 +10,7 @@ import { currentKiosk, findPerson, kioskCall, listedEntities, personIdOf } from 
 import { kioskEntityIds, kioskMediaIds, loggedInName } from '../../shared/kiosk.js';
 import {
     DEVICE_CONTROL_ACTIONS, coverFavorites, coverKind, createOffTimers, deskParts, deviceControlCall,
-    hourlyOnMinutes, isSwitchLike, meterIncrease, meterParts, offTimerRequest, showsMembers,
+    hourlyOnMinutes, isSwitchLike, meterIncrease, meterOverrides, meterParts, offTimerRequest, showsMembers,
 } from './haDevices.js';
 
 /**
@@ -440,14 +440,19 @@ function switchHistoryOf(entityId, energyId) {
 }
 
 /**
- * What the switch dialog shows besides the switch's state: its device's power and energy
- * sensors, how long it was on in each of the last 24 hours, and its off timer.
+ * What the switch dialog shows besides the switch's state: its power and energy sensors (set on
+ * the card, or found on its device), how long it was on in each of the last 24 hours, and its off timer.
  * @param {string} entityId - A switch or input boolean.
  * @param {Object|null} state - Its state.
  * @returns {Promise<Object>} `{ power, energy, energy_today, history, history_start, off_at }`.
  */
 async function switchExtras(entityId, state) {
-    const { powerId, energyId } = await cachedParts('meters', entityId, meterParts, parts => [parts.powerId, parts.energyId]);
+    // Sensors set on the card come first; the device is only searched for those that aren't
+    const set = meterOverrides(hacontrolEntries(), entityId);
+    const found = set.powerId && set.energyId ? set
+        : await cachedParts('meters', entityId, meterParts, parts => [parts.powerId, parts.energyId]);
+    const powerId = set.powerId || found.powerId;
+    const energyId = set.energyId || found.energyId;
     const [power, energy, history] = await Promise.all([
         powerId ? getState(powerId).catch(() => null) : null,
         energyId ? getState(energyId).catch(() => null) : null,
@@ -654,6 +659,12 @@ export function getValidEntityIds() {
             (card.data?.entities || []).forEach(e => e.entity_id && entityIds.add(e.entity_id));
         }
     });
+    // A switch's power and energy sensors set on its card (see meterOverrides)
+    getControlEntityIds().forEach(id => {
+        if (!isSwitchLike(id)) return;
+        const { powerId, energyId } = meterOverrides(hacontrolEntries(), id);
+        [powerId, energyId].forEach(sensor => sensor && entityIds.add(sensor));
+    });
     getClimateConfigs().forEach(c => entityIds.add(c.entity_id));
     getMediaEntityIds().forEach(id => entityIds.add(id));
     getGraphEntityIds().forEach(id => entityIds.add(id));
@@ -719,6 +730,14 @@ export function climateCall(params) {
         return { service: action, body: { entity_id: entityId, hvac_mode: params.hvac_mode } };
     }
     throw new HttpError(400, `Unknown thermostat action: ${action}`);
+}
+
+/**
+ * The entity entries of every hacontrol card.
+ * @returns {Array<Object>} The entries.
+ */
+function hacontrolEntries() {
+    return getAllCards().flatMap(card => (card.type === 'hacontrol' && Array.isArray(card.data?.entities) ? card.data.entities : []));
 }
 
 /**

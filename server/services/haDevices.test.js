@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
     DEFAULT_COVER_POSITIONS, coverFavorites, coverKind, createOffTimers, deskParts, deviceControlCall,
-    hourlyOnMinutes, meterIncrease, meterParts, offTimerRequest, sanitizePositions, showsMembers,
+    hourlyOnMinutes, meterIncrease, meterOverrides, meterParts, offTimerRequest, sanitizePositions, showsMembers,
 } from './haDevices.js';
 
 const state = (attributes, value = '1') => ({ state: value, attributes });
@@ -59,6 +59,17 @@ describe('switch extras', () => {
         ];
         expect(meterParts(companions)).toEqual({ powerId: 'sensor.plug_power', energyId: 'sensor.plug_energy' });
         expect(meterParts([])).toEqual({ powerId: null, energyId: null });
+    });
+
+    it('takes the sensors set on the card first', () => {
+        const entries = [
+            { entity_id: 'switch.other', power: 'sensor.other_power' },
+            { entity_id: 'switch.plug', power: 'sensor.plug_power', energy: 'light.not_a_sensor' },
+            { entity_id: 'switch.plug', energy: 'sensor.plug_energy' },
+        ];
+        expect(meterOverrides(entries, 'switch.plug')).toEqual({ powerId: 'sensor.plug_power', energyId: 'sensor.plug_energy' });
+        expect(meterOverrides(entries, 'switch.none')).toEqual({ powerId: null, energyId: null });
+        expect(meterOverrides([{ entity_id: 'switch.plug', power: 'sensor.Bad Id' }], 'switch.plug').powerId).toBeNull();
     });
 
     it('counts the minutes on in each of the last 24 hours', () => {

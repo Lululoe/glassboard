@@ -113,6 +113,21 @@ export function coverKind(state, icon, desk) {
     return 'cover';
 }
 
+const SENSOR_ID = /^sensor\.[a-z0-9_]+$/;
+
+/**
+ * The power and energy sensors set for a switch on its hacontrol card (`power`, `energy`), which
+ * replace the ones found on its device. The first card entry of the switch that sets one wins.
+ * @param {Array<Object>} entries - The entity entries of hacontrol cards.
+ * @param {string} entityId - The switch.
+ * @returns {{powerId: string|null, energyId: string|null}} The sensors set, or null for each not set.
+ */
+export function meterOverrides(entries, entityId) {
+    const own = entries.filter(e => e?.entity_id === entityId);
+    const of = (key) => own.map(e => e[key]).find(id => typeof id === 'string' && SENSOR_ID.test(id)) ?? null;
+    return { powerId: of('power'), energyId: of('energy') };
+}
+
 /**
  * Picks a switch's power and energy sensors among the other entities of its device.
  * @param {Array<{id: string, entry: Object|null, state: Object|null}>} companions - The device's
