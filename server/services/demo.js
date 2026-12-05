@@ -10,6 +10,11 @@ import {
     climateCall, controlCalls, fallbackIcon, getClimateConfigs, getControlEntityIds, getMediaEntityIds, mediaCall,
     MEDIA_CONTROL_ACTIONS, mediaControlCall,
 } from './homeassistant.js';
+import { DEVICE_CONTROL_ACTIONS, isSwitchLike } from './haDevices.js';
+import {
+    createDemoTimers, demoCoverExtras, demoDeskIds, demoDeviceControl, demoDeviceSetOn, demoDeviceState,
+    demoSwitched, demoSwitchExtras, isDemoDevice, offTimerRequest, resetDemoDevices,
+} from './demoDevices.js';
 
 /**
  * Demo mode answers every `/api` service with simulated data instead of calling real backends,
@@ -688,15 +693,22 @@ function groupState(groupId) {
     };
 }
 
-/** Switches a simulated entity: lights and groups in the light store, anything else in haStates. */
+/** Switches a simulated entity: lights and groups in the light store, covers and fans in theirs, anything else in haStates. */
 function setDemoOn(entityId, on, entity) {
     if (entityId.startsWith('group.')) ensureGroup(entityId).forEach(id => { lightStore.get(id).on = on; });
     else if (lightStore.has(entityId)) lightStore.get(entityId).on = on;
-    else haStates.set(entityId, on ? (entity?.on_state || 'on') : (entity?.off_state || 'off'));
+    else if (isDemoDevice(entityId)) demoDeviceSetOn(entityId, on);
+    else {
+        haStates.set(entityId, on ? (entity?.on_state || 'on') : (entity?.off_state || 'off'));
+        demoSwitched(entityId);
+    }
 }
 
+/** Off timers of the switch dialog in demo mode. */
+const demoTimers = createDemoTimers(id => setDemoOn(id, false, findEntity(id)));
+
 /** Adds the icon Home Assistant would show, from the fallback icons (demo mode has no icon tables). */
-const withDemoIcon = (entityId, state) => ({ ...state, icon: fallbackIcon(state, entityId) });
+const withDemoIcon = (entityId, state) => ({ ...state, icon: state?.attributes?.icon || fallbackIcon(state, entityId) });
 
 function details({ entity_id: entityId }) {
     if (!getControlEntityIds().has(entityId)) throw new HttpError(403, `Entity not authorized: ${entityId}`);
@@ -706,7 +718,13 @@ function details({ entity_id: entityId }) {
         const colors = Object.entries(DEMO_FAVORITES).find(([suffix]) => id.endsWith(`_${suffix}`))?.[1];
         return colors ? [[id, colors]] : [];
     }));
-    return { entity, members: Object.fromEntries(members.map(id => [id, withDemoIcon(id, lightState(id))])), favorites };
+    const result = { entity, members: Object.fromEntries(members.map(id => [id, withDemoIcon(id, lightState(id))])), favorites };
+    if (entityId.startsWith('cover.')) result.cover = demoCoverExtras(entityId);
+    if (isSwitchLike(entityId)) {
+        if (entity.state === 'off') demoTimers.clear(entityId);
+        result.switch = demoSwitchExtras(entityId, entity.state === 'on', demoTimers.get(entityId));
+    }
+    return result;
 }
 
 /**
@@ -751,6 +769,14 @@ function control(params) {
     const allowed = new Set(getControlEntityIds());
     [...allowed].filter(id => id.startsWith('group.')).forEach(id => ensureGroup(id).forEach(m => allowed.add(m)));
     if (MEDIA_CONTROL_ACTIONS.includes(params.action)) return tvControl(params, allowed);
+    if (params.action === 'off_timer') {
+        const { entityId, minutes } = offTimerRequest(params, allowed);
+        return { off_at: demoTimers.set(entityId, minutes) };
+    }
+    if (DEVICE_CONTROL_ACTIONS.includes(params.action)) {
+        demoDeskIds(allowed).forEach(id => allowed.add(id));
+        return demoDeviceControl(params, allowed);
+    }
     controlCalls(params, allowed).forEach(({ domain, service, body }) => {
         body.entity_id.forEach(id => {
             const on = service === 'turn_on';
@@ -943,6 +969,7 @@ function entityState(entityId, index) {
     const kioskOwn = kioskState(entityId);
     if (kioskOwn) return kioskOwn;
     if (entityId.startsWith('group.')) return groupState(entityId);
+    if (isDemoDevice(entityId)) return demoDeviceState(entityId);
     if (entityId.startsWith('light.')) {
         if (!lightStore.has(entityId)) addLight(entityId, titleOf(entityId), 'color', index % 3 !== 1, 80, { ct: 3000 });
         return lightState(entityId);
@@ -1107,4 +1134,6 @@ export function resetDemoState() {
     mediaStates.clear();
     lightStore.clear();
     groupStore.clear();
+    resetDemoDevices();
+    demoTimers.clearAll();
 }

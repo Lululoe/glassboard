@@ -431,7 +431,7 @@ the card, without a card around it: white while the entity is on, with the mater
 | `on_state` | string | State value considered "on". If unset, anything except `off`, `unavailable` and `unknown` counts as on. |
 | `off_state` | string | State value considered "off" (used when `on_state` is not set). |
 | `attributes` | array | List of attributes to show in secondary text. |
-| `color` | string | Highlight color when active. |
+| `color` | string | Highlight color when active. Covers default to lavender and standing desks to mint. |
 | `on_action` | object | `{ service: 'domain.service' }` to call when turning on. |
 | `off_action` | object | `{ service: 'domain.service' }` to call when turning off. |
 | `dialog` | boolean | Set to `false` to switch the entity from its tile instead of opening the control dialog. |
@@ -440,14 +440,28 @@ the card, without a card around it: white while the entity is on, with the mater
 Only the entities listed here can be read through the API, and only their `on_action`/`off_action` can be called. For other entities the tile is clickable when both actions are set.
 
 ### Control dialog
-Tapping the tile of a light, group (`group.*` or a light group), switch, `input_boolean` or fan opens its control
-dialog; tapping its icon switches it on or off (with `on_action`/`off_action` when set). What the dialog shows depends
+Tapping the tile of a light, group (`group.*` or a light group), switch, `input_boolean`, fan or cover opens its
+control dialog; tapping its icon switches it on or off, or opens or closes a cover (with `on_action`/`off_action` when
+set). What the dialog shows depends
 on what the entity can do, as Home Assistant reports it:
 
 - **Color lights**: presets, hue and saturation, white temperature, brightness and power.
 - **White lights**: white presets, temperature, brightness and power.
 - **Dimmable lights**: brightness and power.
-- **Lights that only switch, switches and fans**: one large power button.
+- **Lights that only switch**: one large power button.
+- **Switches** (and `input_boolean`): a large power button; the power and energy sensors of the switch's device in
+  Home Assistant (e.g. a smart plug's) when it has them; how long it was on in each of the last 24 hours, one box per
+  hour like GitHub's activity graph; and **Turn off in** 15 min, 30 min or 1 h. The timer is kept by the Glassboard
+  server and is lost when it restarts.
+- **Fans**: the speed as a slider (and Low … Max buttons for fans with up to five speeds), the fan's preset modes,
+  oscillation and direction, and power. Each appears only when Home Assistant says the fan supports it.
+- **Covers** (curtains, shades, blinds, shutters): a picture of the window, the cover's **favorite positions** from
+  Home Assistant (edit them in Home Assistant's own cover dialog; until then 0, 25, 75 and 100 % as there), a
+  position slider, tilt for covers that tilt, and Open / Stop / Close (Up / Stop / Down for shades). A curtain made of
+  two motors in a Home Assistant group is shown as one curtain. The tile shows the position, e.g. `60% open`.
+- **Standing desks**: a cover whose device has a height sensor or number, or that has a desk icon. The dialog shows the
+  height, the desk's preset buttons from its device (Sit, Stand, Preset 1, …), a height slider and Up / Down buttons
+  that only move the desk while they are held. The tile shows Sitting or Standing.
 - **Groups**: a list of their members with a switch and a brightness slider for all of them; each member opens
   its own controls. Members can be switched, dimmed and colored even if they are not on a card.
 

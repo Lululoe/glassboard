@@ -1,0 +1,555 @@
+/* Pop-ups of covers, standing desks, fans and switches. They share the frame, sliders and power
+   button of the light pop-up (ControlDialog.css); `--ctl-accent` is the entity's color. */
+
+.ctl-device {
+    --ctl-accent: var(--system-yellow);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1;
+}
+
+.ctl-device .ctl-power[aria-pressed="true"] svg {
+    color: var(--ctl-accent);
+}
+
+/* Chips: favorite positions, desk presets, fan modes, timers */
+.ctl-chips {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+    gap: 8px;
+}
+
+.ctl-chip {
+    min-height: 60px;
+    border-radius: var(--radius-14);
+    background: var(--bg-fill);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 3px;
+    padding: 8px 12px;
+    text-align: left;
+    min-width: 0;
+    transition: background var(--duration-standard) var(--ease-standard), transform var(--duration-standard) var(--ease-standard);
+}
+
+.ctl-chip svg {
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+
+.ctl-chip-name {
+    font-size: var(--fs-15);
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+}
+
+.ctl-chip-sub {
+    font-size: var(--fs-12);
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.ctl-chip[aria-pressed="true"] {
+    background: var(--bg-tile, #fff);
+    color: #1c1c1e;
+}
+
+.ctl-chip[aria-pressed="true"] svg {
+    color: var(--ctl-accent);
+}
+
+.ctl-chip[aria-pressed="true"] .ctl-chip-sub {
+    color: #6e6e73;
+}
+
+.ctl-chip:active:not(:disabled),
+.ctl-seg button:active:not(:disabled) {
+    transform: scale(0.98);
+}
+
+.ctl-chip:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.ctl-chips.compact .ctl-chip {
+    min-height: 44px;
+    align-items: center;
+    padding: 6px;
+}
+
+.ctl-chips.compact .ctl-chip-name {
+    font-size: var(--fs-13);
+}
+
+/* Open / stop / close */
+.ctl-seg {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 8px;
+}
+
+.ctl-seg button {
+    min-height: 52px;
+    border-radius: var(--radius-14);
+    background: var(--bg-fill);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-size: var(--fs-12);
+    font-weight: 600;
+    color: var(--text-secondary);
+    transition: background var(--duration-standard) var(--ease-standard), transform var(--duration-standard) var(--ease-standard);
+}
+
+.ctl-seg button svg {
+    color: var(--text-primary);
+}
+
+.ctl-seg button[aria-pressed="true"] {
+    background: var(--bg-tile, #fff);
+    color: #1c1c1e;
+}
+
+.ctl-seg button[aria-pressed="true"] svg {
+    color: var(--ctl-accent);
+}
+
+.ctl-seg button:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+/* Covers without positions only have these buttons: as tall as slider + buttons elsewhere */
+.ctl-seg.big button {
+    min-height: 134px;
+    font-size: var(--fs-15);
+}
+
+.ctl-chip:focus-visible,
+.ctl-seg button:focus-visible,
+.ctl-hold:focus-visible,
+.ctl-dir button:focus-visible,
+.ctl-steps button:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
+}
+
+/* Window with curtains or a shade, showing the cover's position */
+.ctl-window {
+    position: relative;
+    height: 160px;
+    margin-top: 14px;
+    border-radius: var(--radius-14);
+    overflow: hidden;
+    background: linear-gradient(180deg, #7fb0e6 0%, #b8d4f0 55%, #7d9a6a 56%, #5d7a4c 100%);
+}
+
+.ctl-window::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 6px var(--ctl-track-low);
+    background: linear-gradient(90deg, transparent calc(50% - 3px), var(--ctl-track-low) calc(50% - 3px), var(--ctl-track-low) calc(50% + 3px), transparent calc(50% + 3px));
+    z-index: 3;
+    pointer-events: none;
+}
+
+.ctl-rod {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 10px;
+    background: #48484a;
+    z-index: 4;
+}
+
+.ctl-drape {
+    position: absolute;
+    top: 10px;
+    bottom: 0;
+    z-index: 2;
+    background: repeating-linear-gradient(90deg, #b9a6ef 0 10px, #a48ee3 10px 20px);
+    box-shadow: 0 0 12px rgba(0, 0, 0, 0.35);
+    transition: width 0.9s linear;
+}
+
+.ctl-drape.left {
+    left: 0;
+}
+
+.ctl-drape.right {
+    right: 0;
+}
+
+.ctl-shade {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    top: 0;
+    z-index: 2;
+    background: repeating-linear-gradient(180deg, #e7e1f5 0 14px, #d8d0ec 14px 15px);
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+    transition: height 0.9s linear;
+}
+
+.ctl-shade::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -6px;
+    height: 8px;
+    border-radius: var(--radius-4);
+    background: #8e8e93;
+}
+
+.ctl-readout {
+    position: absolute;
+    z-index: 5;
+    right: 12px;
+    bottom: 10px;
+    padding: 4px 10px;
+    border-radius: var(--radius-10);
+    background: rgba(0, 0, 0, 0.55);
+    color: #fff;
+    font-size: var(--fs-13);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.ctl-readout.moving {
+    animation: ctl-pulse 1s ease-in-out infinite;
+}
+
+@keyframes ctl-pulse {
+    50% {
+        opacity: 0.55;
+    }
+}
+
+/* Standing desk */
+.ctl-desk {
+    position: relative;
+    height: 176px;
+    margin-top: 14px;
+    border-radius: var(--radius-14);
+    background: var(--bg-fill);
+    overflow: hidden;
+}
+
+.ctl-desk-scale {
+    position: absolute;
+    left: 14px;
+    top: 16px;
+    bottom: 16px;
+    width: 34px;
+    font-size: var(--fs-11);
+    color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+}
+
+.ctl-desk-scale span {
+    position: absolute;
+    left: 0;
+    transform: translateY(50%);
+}
+
+.ctl-desk-top {
+    position: absolute;
+    left: 70px;
+    right: 120px;
+    height: 10px;
+    border-radius: var(--radius-4);
+    background: #c9a77c;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+    transition: bottom 0.9s linear;
+}
+
+.ctl-desk-leg {
+    position: absolute;
+    bottom: 14px;
+    width: 10px;
+    border-radius: var(--radius-2);
+    background: #636366;
+    transition: height 0.9s linear;
+}
+
+.ctl-desk-foot {
+    position: absolute;
+    bottom: 10px;
+    width: 52px;
+    height: 6px;
+    border-radius: var(--radius-3);
+    background: #48484a;
+}
+
+.ctl-desk-height {
+    position: absolute;
+    right: 16px;
+    top: 14px;
+    text-align: right;
+}
+
+.ctl-desk-height b {
+    display: block;
+    font-size: 2rem;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+    font-variant-numeric: tabular-nums;
+}
+
+.ctl-desk-height span {
+    font-size: var(--fs-12);
+    color: var(--text-secondary);
+}
+
+.ctl-hold-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+}
+
+.ctl-hold {
+    min-height: 60px;
+    border-radius: var(--radius-14);
+    background: var(--bg-fill);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: var(--fs-15);
+    font-weight: 600;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+    transition: background var(--duration-standard) var(--ease-standard), transform var(--duration-standard) var(--ease-standard);
+}
+
+.ctl-hold.pressed {
+    background: var(--bg-tile, #fff);
+    color: #1c1c1e;
+    transform: scale(0.98);
+}
+
+.ctl-hold.pressed svg {
+    color: var(--ctl-accent);
+}
+
+.ctl-hold:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+/* Fan */
+.ctl-steps {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 6px;
+}
+
+.ctl-steps button {
+    display: grid;
+    place-items: center;
+    text-align: center;
+    height: 44px;
+    border-radius: var(--radius-12);
+    background: var(--bg-fill);
+    font-size: var(--fs-13);
+    font-weight: 600;
+    color: var(--text-secondary);
+    transition: background var(--duration-standard) var(--ease-standard);
+}
+
+.ctl-steps button[aria-pressed="true"] {
+    background: var(--ctl-accent);
+    color: #fff;
+}
+
+.ctl-steps button:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.ctl-options {
+    border-radius: var(--radius-14);
+    background: var(--bg-fill);
+    padding: 0 14px;
+}
+
+.ctl-option {
+    min-height: 56px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.ctl-option + .ctl-option {
+    border-top: 0.5px solid var(--color-separator);
+}
+
+.ctl-option-meta {
+    flex: 1;
+    min-width: 0;
+}
+
+.ctl-option-sub {
+    font-size: var(--fs-12);
+    color: var(--text-secondary);
+}
+
+.ctl-dir {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    padding: 3px;
+    border-radius: var(--radius-12);
+    background: var(--ctl-track-low);
+    width: 180px;
+    flex-shrink: 0;
+}
+
+.ctl-dir button {
+    display: grid;
+    place-items: center;
+    text-align: center;
+    height: 32px;
+    border-radius: var(--radius-9);
+    font-size: var(--fs-13);
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
+.ctl-dir button[aria-pressed="true"] {
+    background: var(--bg-tile, #636366);
+    color: #1c1c1e;
+}
+
+.ctl-dir button:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+/* Switch: meters, a GitHub-style day of history and the off timer */
+.ctl-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 8px;
+    margin-top: 14px;
+}
+
+.ctl-stat {
+    border-radius: var(--radius-14);
+    background: var(--bg-fill);
+    padding: 12px 14px;
+}
+
+.ctl-stat-label {
+    display: block;
+    font-size: var(--fs-12);
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
+.ctl-stat-value {
+    font-size: var(--fs-21);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.ctl-stat-unit {
+    font-size: var(--fs-13);
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-left: 3px;
+}
+
+.ctl-activity {
+    display: grid;
+    grid-template-columns: repeat(24, minmax(0, 1fr));
+    gap: 3px;
+}
+
+.ctl-activity i,
+.ctl-legend i {
+    display: block;
+    aspect-ratio: 1;
+    border-radius: var(--radius-3);
+    background: var(--ctl-track-low);
+}
+
+.ctl-activity i[data-level="1"],
+.ctl-legend i[data-level="1"] {
+    background: color-mix(in srgb, var(--system-green) 30%, var(--ctl-track-low));
+}
+
+.ctl-activity i[data-level="2"],
+.ctl-legend i[data-level="2"] {
+    background: color-mix(in srgb, var(--system-green) 52%, var(--ctl-track-low));
+}
+
+.ctl-activity i[data-level="3"],
+.ctl-legend i[data-level="3"] {
+    background: color-mix(in srgb, var(--system-green) 76%, var(--ctl-track-low));
+}
+
+.ctl-activity i[data-level="4"],
+.ctl-legend i[data-level="4"] {
+    background: var(--system-green);
+}
+
+.ctl-activity-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 6px;
+    font-size: var(--fs-11);
+    color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+}
+
+.ctl-activity-axis {
+    position: relative;
+    flex: 1;
+    height: 14px;
+}
+
+.ctl-activity-axis span {
+    position: absolute;
+    top: 0;
+}
+
+.ctl-legend {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.ctl-legend i {
+    width: 10px;
+    border-radius: var(--radius-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ctl-drape,
+    .ctl-shade,
+    .ctl-desk-top,
+    .ctl-desk-leg {
+        transition: none;
+    }
+
+    .ctl-readout.moving {
+        animation: none;
+    }
+}

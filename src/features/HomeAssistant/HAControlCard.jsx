@@ -4,15 +4,39 @@ import { useState } from 'react';
 import { isControllable, useHomeAssistant } from './useHomeAssistant';
 import ControlDialog from './controls/ControlDialog';
 import MediaDialog from './controls/MediaDialog';
+import CoverDialog from './controls/CoverDialog';
+import FanDialog from './controls/FanDialog';
+import SwitchDialog from './controls/SwitchDialog';
 import { isMediaPlayer, mediaIsOn, mediaTileText } from './controls/mediaModel';
+import { COVER_COLOR, DESK_COLOR, coverIsOn, coverTileText, fanTileText, looksLikeDesk } from './controls/deviceModel';
 import './HAControlCard.css';
 import Icon from '../../components/Shared/Icon';
 
+const domainOf = (entity) => String(entity?.entity_id || '').split('.')[0];
+
+/**
+ * The control dialog of an entity: covers, fans and single switches have their own; lights,
+ * groups and switch groups get the light dialog.
+ * @param {Object} entity - Entity config.
+ * @param {Object|undefined} state - Its state.
+ * @returns {import('react').ComponentType<any>} The dialog component.
+ */
+function dialogFor(entity, state) {
+    const domain = domainOf(entity);
+    if (domain === 'cover') return CoverDialog;
+    if (domain === 'fan') return FanDialog;
+    const isGroup = Array.isArray(state?.attributes?.entity_id);
+    if ((domain === 'switch' || domain === 'input_boolean') && !isGroup) return SwitchDialog;
+    return ControlDialog;
+}
+
 /**
  * A Home Assistant entity as a quarter tile, like a tile in Apple Home: the tile is the card,
- * without a card around it. Tapping a light, group, switch, fan or media player opens its control
- * dialog and tapping its icon switches it; a media player's tile shows its current input, and its
- * dialog picks the input and sets the volume; other entities switch with their configured actions. The card
+ * without a card around it. Tapping a light, group, switch, fan, cover or media player opens its
+ * control dialog and tapping its icon switches it (opens or closes a cover); a media player's tile
+ * shows its current input, and its dialog picks the input and sets the volume; covers are
+ * lavender and standing desks mint unless the card sets a color; other entities switch with their
+ * configured actions. The card
  * shows the first entity of `data.entities`; cards with more are split into one card per
  * entity when the dashboard loads (see `splitControlCards`).
  * @param {Object} props
@@ -38,6 +62,7 @@ const HAControlCard = ({ config }) => {
             if (domain === 'fan') return 'lu-Fan';
             if (domain === 'switch' || domain === 'input_boolean') return 'lu-Power';
             if (domain === 'media_player') return 'lu-Tv';
+            if (domain === 'cover') return 'lu-Blinds';
             return 'lu-HelpCircle';
         }
 
@@ -73,6 +98,9 @@ const HAControlCard = ({ config }) => {
     const getDisplayState = (entity, liveState) => {
         // A media player shows its input (or what's playing) unless the card picks attributes
         if (isMediaPlayer(entity.entity_id) && !entity.attributes) return mediaTileText(liveState, entity.sources);
+        // Covers and fans show their position or speed unless the card picks attributes
+        if (domainOf(entity) === 'cover' && !entity.attributes && liveState) return coverTileText(liveState);
+        if (domainOf(entity) === 'fan' && !entity.attributes && liveState) return fanTileText(liveState);
         const attributes = entity.attributes || ['state'];
 
         const values = attributes
@@ -105,6 +133,7 @@ const HAControlCard = ({ config }) => {
                 // Determine if "on"
                 let isOn = false;
                 if (isMediaPlayer(entity.entity_id) && !entity.on_state && !entity.off_state) isOn = mediaIsOn(currentState);
+                else if (domainOf(entity) === 'cover' && !entity.on_state && !entity.off_state) isOn = coverIsOn(currentState);
                 else if (entity.on_state) isOn = currentState === entity.on_state;
                 else if (entity.off_state) isOn = currentState !== entity.off_state;
                 else isOn = currentState !== 'off' && currentState !== 'unavailable' && currentState !== 'unknown';
@@ -125,6 +154,10 @@ const HAControlCard = ({ config }) => {
                     tileStyle['--tile-color'] = entity.color;
                 } else if (isOn && isMediaPlayer(entity.entity_id)) {
                     circleStyle.backgroundColor = 'var(--system-blue)';
+                } else if (isOn && domainOf(entity) === 'cover') {
+                    const color = looksLikeDesk(liveState) ? DESK_COLOR : COVER_COLOR;
+                    circleStyle.backgroundColor = color;
+                    tileStyle['--tile-color'] = color;
                 }
 
                 // Get display state from configured attributes
@@ -190,14 +223,17 @@ const HAControlCard = ({ config }) => {
                     onClose={() => { setOpenId(null); refresh(); }}
                 />
             )}
-            {openEntity && !isMediaPlayer(openEntity.entity_id) && (
-                <ControlDialog
-                    entity={openEntity}
-                    icon={getIcon(openEntity.icon || entityStates[openEntity.entity_id]?.icon, openEntity.entity_id)}
-                    onChange={refresh}
-                    onClose={() => { setOpenId(null); refresh(); }}
-                />
-            )}
+            {openEntity && !isMediaPlayer(openEntity.entity_id) && (() => {
+                const Dialog = dialogFor(openEntity, entityStates[openEntity.entity_id]);
+                return (
+                    <Dialog
+                        entity={openEntity}
+                        icon={getIcon(openEntity.icon || entityStates[openEntity.entity_id]?.icon, openEntity.entity_id)}
+                        onChange={refresh}
+                        onClose={() => { setOpenId(null); refresh(); }}
+                    />
+                );
+            })()}
         </div>
     );
 };

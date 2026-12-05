@@ -279,3 +279,55 @@ describe('Home Assistant media player controls', () => {
         await expect(call({ action: 'volume_mute', is_volume_muted: 'yes' })).rejects.toMatchObject({ status: 400 });
     });
 });
+
+describe('Home Assistant cover, fan and switch dialogs', () => {
+    const states = {
+        'cover.curtain': { state: 'open', attributes: { current_position: 60, device_class: 'curtain', entity_id: ['cover.left', 'cover.right'] } },
+        'fan.dyson': { state: 'on', attributes: { preset_modes: ['Auto'], percentage: 30 } },
+        'switch.plug': { state: 'on', attributes: {} },
+    };
+
+    beforeEach(() => {
+        resetControlCache();
+        setConfig({
+            services: { homeassistant: { url: 'http://ha.local', token: 'tkn' } },
+            pages: [{ cards: [{ id: 'd', type: 'hacontrol', data: { entities: Object.keys(states).map(entity_id => ({ entity_id })) } }] }],
+        });
+        vi.stubGlobal('fetch', vi.fn(async (url) => {
+            if (String(url).includes('/history/period/')) {
+                return okResponse([[{ entity_id: 'switch.plug', state: 'on', last_changed: new Date(Date.now() - 90 * 60000).toISOString() }]]);
+            }
+            const id = decodeURIComponent(String(url).split('/states/')[1] || '');
+            return okResponse(states[id] || []);
+        }));
+    });
+
+    it('shows a grouped cover as one cover with Home Assistant\'s default favorites', async () => {
+        const details = await handleHaRequest({ endpoint: 'details', entity_id: 'cover.curtain' });
+        expect(details.members).toEqual({});
+        expect(details.entity.icon).toBe('mdi:curtains');
+        expect(details.cover).toEqual({ kind: 'curtain', positions: [0, 25, 75, 100], tilt_positions: [0, 25, 75, 100], desk: null });
+    });
+
+    it('gives a switch its history and off timer', async () => {
+        const details = await handleHaRequest({ endpoint: 'details', entity_id: 'switch.plug' });
+        expect(details.switch.history).toHaveLength(24);
+        expect(details.switch.history[23]).toBeGreaterThan(0);
+        expect(details.switch.off_at).toBeNull();
+        const { off_at: offAt } = await handleHaRequest({ endpoint: 'control', entity_id: 'switch.plug', action: 'off_timer', minutes: 15 });
+        expect(offAt).toBeGreaterThan(Date.now());
+        expect((await handleHaRequest({ endpoint: 'details', entity_id: 'switch.plug' })).switch.off_at).toBe(offAt);
+    });
+
+    it('sends cover and fan actions to their services', async () => {
+        await handleHaRequest({ endpoint: 'control', entity_id: 'cover.curtain', action: 'set_cover_position', position: 25 });
+        await handleHaRequest({ endpoint: 'control', entity_id: 'fan.dyson', action: 'set_preset_mode', preset_mode: 'Auto' });
+        const posts = fetch.mock.calls.filter(([, init]) => init?.method === 'POST');
+        expect(posts.map(([url, init]) => [url, JSON.parse(init.body)])).toEqual([
+            ['http://ha.local/api/services/cover/set_cover_position', { entity_id: 'cover.curtain', position: 25 }],
+            ['http://ha.local/api/services/fan/set_preset_mode', { entity_id: 'fan.dyson', preset_mode: 'Auto' }],
+        ]);
+        // A cover's group members aren't the dialog's to move
+        await expect(handleHaRequest({ endpoint: 'control', entity_id: 'cover.left', action: 'open_cover' })).rejects.toMatchObject({ status: 403 });
+    });
+});

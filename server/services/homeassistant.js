@@ -8,6 +8,10 @@ import { createHaSocket } from './haSocket.js';
 import { getGraphEntityIds, graphData } from './haGraph.js';
 import { currentKiosk, findPerson, kioskCall, listedEntities, personIdOf } from './haKiosk.js';
 import { kioskEntityIds, kioskMediaIds, loggedInName } from '../../shared/kiosk.js';
+import {
+    DEVICE_CONTROL_ACTIONS, coverFavorites, coverKind, createOffTimers, deskParts, deviceControlCall,
+    hourlyOnMinutes, isSwitchLike, meterIncrease, meterParts, offTimerRequest, showsMembers,
+} from './haDevices.js';
 
 /**
  * Resolves Home Assistant connection settings.
@@ -98,8 +102,12 @@ export function startLiveStates({ isActive = () => true, WebSocketImpl } = {}) {
             return all;
         },
     });
-    live.onEvent('entity_registry_updated', (event) => registryCache.delete(event?.data?.entity_id));
-    live.watch(getValidEntityIds());
+    live.onEvent('entity_registry_updated', (event) => {
+        registryCache.delete(event?.data?.entity_id);
+        deviceEntities.clear();
+        partsCache.clear();
+    });
+    live.watch(watchedIds());
 }
 
 /** Closes the live connection; states are fetched over REST again. */
@@ -108,6 +116,10 @@ export function stopLiveStates() {
     live = null;
     registryCache.clear();
     iconResources.clear();
+    deviceEntities.clear();
+    partsCache.clear();
+    switchHistory.clear();
+    companionIds.clear();
 }
 
 /**
@@ -205,6 +217,13 @@ export function fallbackIcon(state, entityId) {
         if (members.length && members.every(id => id.startsWith('light.'))) return off ? 'mdi:lightbulb-group-off' : 'mdi:lightbulb-group';
         return 'mdi:google-circles-communities';
     }
+    if (domain === 'cover') {
+        const closed = state?.state === 'closed';
+        const deviceClass = state?.attributes?.device_class;
+        if (deviceClass === 'curtain') return closed ? 'mdi:curtains-closed' : 'mdi:curtains';
+        if (['blind', 'shade'].includes(deviceClass)) return closed ? 'mdi:blinds-horizontal-closed' : 'mdi:blinds-horizontal';
+        return closed ? 'mdi:window-shutter' : 'mdi:window-shutter-open';
+    }
     const icons = FALLBACK_ICONS[domain];
     return icons ? icons[off ? 1 : 0] : null;
 }
@@ -273,6 +292,177 @@ async function favoriteColors(entityId) {
     if (!entityId.startsWith('light.')) return null;
     const entry = await registryEntry(entityId);
     return sanitizeFavorites(entry?.options?.light?.favorite_colors);
+}
+
+const DEVICE_TTL = 5 * 60 * 1000;
+const RETRY_PARTS = 10 * 1000;
+const HISTORY_TTL = 60 * 1000;
+/** Entity ids of each device (see deviceCompanions), refreshed when the registry changes. */
+const deviceEntities = new Map();
+/** Domains of the companions the dialogs use: heights, meters, height numbers and preset buttons. */
+const COMPANION_DOMAINS = ['sensor', 'number', 'button'];
+/** The parts picked among a dialog entity's companions (see cachedParts), by `kind:entity`. */
+const partsCache = new Map();
+/** Hourly history and today's energy of switches (see switchExtras), refreshed every minute. */
+const switchHistory = new Map();
+/** Entities found on the devices of dialog entities (desk heights, presets, meters); watched live. */
+const companionIds = new Set();
+/** Off timers of the switch dialog. */
+const offTimers = createOffTimers(entityId => haFetch('/services/homeassistant/turn_off', {
+    method: 'POST',
+    body: JSON.stringify({ entity_id: entityId }),
+}));
+
+/** Entities the live connection keeps: those the API may read, and the dialogs' companions. */
+const watchedIds = () => new Set([...getValidEntityIds(), ...companionIds]);
+
+/**
+ * The other entities of an entity's device, with their registry entries and states: a desk's
+ * height and preset buttons, a smart plug's power and energy sensors. Needs the live connection.
+ * @param {string} entityId - The entity.
+ * @returns {Promise<Array<{id: string, entry: Object|null, state: Object|null}>>} The companions
+ *   (none without a device, or when they can't be read).
+ */
+async function deviceCompanions(entityId) {
+    const deviceId = (await registryEntry(entityId))?.device_id;
+    if (!deviceId || !live) return [];
+    let hit = deviceEntities.get(deviceId);
+    if (!hit || Date.now() - hit.at > DEVICE_TTL) {
+        const ids = await live.command({ type: 'search/related', item_type: 'device', item_id: deviceId })
+            .then(result => (Array.isArray(result?.entity) ? result.entity.filter(id => typeof id === 'string') : []))
+            .catch(() => null);
+        if (!ids) return [];
+        hit = { at: Date.now(), ids };
+        deviceEntities.set(deviceId, hit);
+    }
+    // Only sensors, numbers and buttons that aren't hidden away as settings or diagnostics
+    const others = hit.ids.filter(id => id !== entityId && COMPANION_DOMAINS.includes(id.split('.')[0]));
+    const entries = await Promise.all(others.map(registryEntry));
+    const usable = others.map((id, i) => ({ id, entry: entries[i] }))
+        .filter(({ entry }) => !entry?.entity_category && !entry?.disabled_by);
+    // Kept live from now on, so the next look doesn't need REST
+    usable.forEach(c => companionIds.add(c.id));
+    return Promise.all(usable.map(async c => ({ ...c, state: await getState(c.id).catch(() => null) })));
+}
+
+/**
+ * Picks parts among an entity's companions once every few minutes, so the device's other
+ * entities aren't read on every poll; the picked ones are watched live from then on.
+ * @template T
+ * @param {string} kind - What is picked, e.g. `desk`.
+ * @param {string} entityId - The dialog's entity.
+ * @param {(companions: Array<Object>) => T} pick - Picks the parts.
+ * @param {(parts: T) => Array<string|null>} idsOf - The entity ids among the parts.
+ * @returns {Promise<T>} The parts.
+ */
+async function cachedParts(kind, entityId, pick, idsOf) {
+    const key = `${kind}:${entityId}`;
+    const hit = partsCache.get(key);
+    if (hit && Date.now() - hit.at < DEVICE_TTL) return hit.promise;
+    const entry = { at: Date.now(), promise: /** @type {Promise<T>} */ (Promise.resolve(null)) };
+    entry.promise = deviceCompanions(entityId).then(companions => {
+        // Unreadable states may hide a part: look again soon instead of in a few minutes
+        if (companions.some(c => !c.state)) entry.at = Date.now() - DEVICE_TTL + RETRY_PARTS;
+        const parts = pick(companions);
+        idsOf(parts).forEach(id => id && companionIds.add(id));
+        return parts;
+    });
+    const { promise } = entry;
+    partsCache.set(key, entry);
+    promise.catch(() => partsCache.delete(key));
+    return promise;
+}
+
+/**
+ * The desk parts of a cover (see deskParts).
+ * @param {string} entityId - A cover.
+ * @returns {Promise<ReturnType<typeof deskParts>>} The parts.
+ */
+const deskPartsOf = (entityId) => cachedParts('desk', entityId, deskParts,
+    parts => [parts.heightId, parts.numberId, ...parts.presets.map(p => p.entity_id)]);
+
+/**
+ * What the cover dialog shows besides the cover's state: its kind, Home Assistant's favorite
+ * positions and, for a standing desk, its height and preset buttons.
+ * @param {string} entityId - A cover.
+ * @param {Object|null} state - Its state, with its icon.
+ * @returns {Promise<Object>} `{ kind, positions, tilt_positions, desk }`.
+ */
+async function coverExtras(entityId, state) {
+    const { positions, tilt } = coverFavorites(await registryEntry(entityId));
+    const parts = await deskPartsOf(entityId);
+    const kind = coverKind(state, state?.icon, parts);
+    let desk = null;
+    if (kind === 'desk') {
+        const [height, number] = await Promise.all([parts.heightId, parts.numberId]
+            .map(id => (id ? getState(id).catch(() => null) : null)));
+        desk = { height, number, presets: parts.presets };
+    }
+    return { kind, positions, tilt_positions: tilt, desk };
+}
+
+/**
+ * Loads a switch's state history of the last 24 hours and its energy meter's readings since
+ * midnight, at most once a minute.
+ * @param {string} entityId - The switch.
+ * @param {string|null} energyId - Its energy sensor.
+ * @returns {Promise<{hours: number[], start: number, energy: number|null}>} Minutes on per hour
+ *   (see hourlyOnMinutes) and the energy counted today.
+ */
+function switchHistoryOf(entityId, energyId) {
+    const key = `${entityId}|${energyId || ''}`;
+    const hit = switchHistory.get(key);
+    if (hit && Date.now() - hit.at < HISTORY_TTL) return hit.promise;
+    const promise = (async () => {
+        const now = Date.now();
+        const midnight = new Date(now).setHours(0, 0, 0, 0);
+        const start = Math.min(midnight, Math.floor(now / 3600000) * 3600000 - 23 * 3600000);
+        const ids = [entityId, energyId].filter(Boolean).map(encodeURIComponent).join(',');
+        const result = await haFetch(`/history/period/${encodeURIComponent(new Date(start).toISOString())}?filter_entity_id=${ids}&end_time=${encodeURIComponent(new Date(now).toISOString())}&minimal_response&no_attributes`);
+        const lists = Array.isArray(result) ? result : [];
+        const samples = (id) => (lists.find(l => Array.isArray(l) && l[0]?.entity_id === id) || [])
+            .map(s => ({ state: s.state, t: Date.parse(s.last_changed || s.last_updated) }))
+            .filter(s => Number.isFinite(s.t));
+        const { hours, start: first } = hourlyOnMinutes(samples(entityId), now);
+        let energy = null;
+        if (energyId) {
+            const readings = samples(energyId);
+            const before = readings.filter(s => s.t <= midnight).pop();
+            energy = meterIncrease([before, ...readings.filter(s => s.t > midnight)].filter(Boolean).map(s => Number.parseFloat(s.state)));
+        }
+        return { hours, start: first, energy };
+    })().catch((err) => {
+        switchHistory.delete(key);
+        throw err;
+    });
+    switchHistory.set(key, { at: Date.now(), promise });
+    return promise;
+}
+
+/**
+ * What the switch dialog shows besides the switch's state: its device's power and energy
+ * sensors, how long it was on in each of the last 24 hours, and its off timer.
+ * @param {string} entityId - A switch or input boolean.
+ * @param {Object|null} state - Its state.
+ * @returns {Promise<Object>} `{ power, energy, energy_today, history, history_start, off_at }`.
+ */
+async function switchExtras(entityId, state) {
+    const { powerId, energyId } = await cachedParts('meters', entityId, meterParts, parts => [parts.powerId, parts.energyId]);
+    const [power, energy, history] = await Promise.all([
+        powerId ? getState(powerId).catch(() => null) : null,
+        energyId ? getState(energyId).catch(() => null) : null,
+        switchHistoryOf(entityId, energyId).catch(() => null),
+    ]);
+    // A timer ends when the switch is turned off some other way
+    if (state?.state === 'off') offTimers.clear(entityId);
+    return {
+        power,
+        energy,
+        energy_today: history?.energy ?? null,
+        history: history?.hours ?? null,
+        history_start: history?.start ?? null,
+        off_at: offTimers.get(entityId),
+    };
 }
 
 /** Rooms a multiroom thermostat card shows; further rooms are ignored. */
@@ -569,7 +759,12 @@ async function allowedControlIds() {
     if (memberCache.key === key && Date.now() - memberCache.at < MEMBER_CACHE_MS) return memberCache.ids;
     const ids = new Set(configured);
     const states = await Promise.all([...configured].map(id => getState(id).catch(() => null)));
-    states.forEach(state => groupMembers(state).forEach(id => ids.add(id)));
+    states.forEach((state, i) => {
+        if (showsMembers([...configured][i])) groupMembers(state).forEach(id => ids.add(id));
+    });
+    // A desk's height and preset buttons, found on its device in Home Assistant
+    const desks = await Promise.all([...configured].filter(id => id.startsWith('cover.')).map(id => deskPartsOf(id).catch(() => null)));
+    desks.forEach(parts => [parts?.numberId, ...(parts?.presets || []).map(p => p.entity_id)].forEach(id => id && ids.add(id)));
     memberCache = { at: Date.now(), ids, key };
     return ids;
 }
@@ -666,20 +861,24 @@ export async function mediaControlCall(params, allowed, readState) {
 
 /**
  * Loads what a control dialog shows: the entity's state, for groups its members' states (each
- * with its `icon`), and the favorite colors of the lights among them that have some set.
+ * with its `icon`), and the favorite colors of the lights among them that have some set. Covers
+ * add `cover` (see coverExtras) and switches `switch` (see switchExtras).
  * @param {string} entityId - An entity of an hacontrol card.
- * @returns {Promise<{entity: Object, members: Object<string, Object|null>, favorites: Object<string, Array<Object>>}>}
+ * @returns {Promise<{entity: Object, members: Object<string, Object|null>, favorites: Object<string, Array<Object>>, cover?: Object, switch?: Object}>}
  *   The states and favorite colors.
  */
 export async function entityDetails(entityId) {
     if (!getControlEntityIds().has(entityId)) throw new HttpError(403, `Entity not authorized: ${entityId}`);
     const entity = await withIcon(entityId, await getState(entityId));
-    const ids = groupMembers(entity);
+    const ids = showsMembers(entityId) ? groupMembers(entity) : [];
     const states = await Promise.all(ids.map(id => getState(id).then(state => withIcon(id, state)).catch(() => null)));
     const lights = [entityId, ...ids];
     const colors = await Promise.all(lights.map(favoriteColors));
     const favorites = Object.fromEntries(lights.flatMap((id, i) => (colors[i] ? [[id, colors[i]]] : [])));
-    return { entity, members: Object.fromEntries(ids.map((id, i) => [id, states[i]])), favorites };
+    const details = { entity, members: Object.fromEntries(ids.map((id, i) => [id, states[i]])), favorites };
+    if (entityId.startsWith('cover.')) details.cover = await coverExtras(entityId, entity);
+    if (isSwitchLike(entityId)) details.switch = await switchExtras(entityId, entity);
+    return details;
 }
 
 /**
@@ -708,6 +907,9 @@ function assertEntityAllowed(entityId, allowed) {
  */
 export function resetControlCache() {
     memberCache = { at: 0, ids: new Set(), key: '' };
+    partsCache.clear();
+    switchHistory.clear();
+    offTimers.clearAll();
 }
 
 const TEMPLATE_TIMEOUT = 5000;
@@ -780,7 +982,7 @@ export function resetTemplateCache() {
  */
 export function prepareHaRequest() {
     getHaConfig();
-    live?.watch(getValidEntityIds());
+    live?.watch(watchedIds());
 }
 
 /**
@@ -795,7 +997,8 @@ export function prepareHaRequest() {
  *   of a media player card (see mediaCall).
  * - `endpoint: 'details'` with `entity_id` returns an hacontrol entity and its group members.
  * - `endpoint: 'control'` switches, dims or colors hacontrol entities and group members
- *   (see controlCalls), and changes the input and volume of media players on them (see mediaControlCall).
+ *   (see controlCalls), changes the input and volume of media players on them (see mediaControlCall),
+ *   moves covers and desks, sets fans (see deviceControlCall) and sets a switch's off timer (`off_timer`).
  * - `endpoint: 'graph'` with `card_id` and `range` returns a graph card's data (see graphData).
  * - `endpoint: 'template'` with `page` and `line` renders that page header line's template, or
  *   with `page`, `widget` and `part` a widget's condition or bound (see renderHeaderTemplate).
@@ -848,6 +1051,16 @@ export async function handleHaRequest(params) {
     }
 
     if (endpoint === 'details') return entityDetails(String(params.entity_id || ''));
+
+    if (endpoint === 'control' && params.action === 'off_timer') {
+        const { entityId, minutes } = offTimerRequest(params, await allowedControlIds());
+        return { off_at: offTimers.set(entityId, minutes) };
+    }
+
+    if (endpoint === 'control' && DEVICE_CONTROL_ACTIONS.includes(params.action)) {
+        const { domain, service, body } = await deviceControlCall(params, await allowedControlIds(), getState);
+        return haFetch(`/services/${domain}/${service}`, { method: 'POST', body: JSON.stringify(body) });
+    }
 
     if (endpoint === 'control' && MEDIA_CONTROL_ACTIONS.includes(params.action)) {
         const { service, body } = await mediaControlCall(params, await allowedControlIds(), getState);
