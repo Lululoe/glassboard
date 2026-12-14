@@ -890,7 +890,7 @@ html:has(dialog.vac-overlay[open]) {
     align-items: flex-start;
     gap: 6px;
     padding: 6px 10px;
-    border-radius: 10px;
+    border-radius: var(--radius-10);
     background: color-mix(in srgb, var(--system-red) 14%, transparent);
     color: var(--system-red-text, var(--system-red));
     font-size: var(--fs-13);
