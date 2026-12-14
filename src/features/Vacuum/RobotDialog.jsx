@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { House, LocateFixed, Pause, Play, Square, X } from 'lucide-react';
 import Icon from '../../components/Shared/Icon';
 import VacuumView from './VacuumView';
-import { RobotConsumables, RobotControls, RobotRooms, RobotStatsGrid } from './VacuumParts';
+import { RobotConsumables, RobotControls, RobotProblem, RobotRooms, RobotStatsGrid } from './VacuumParts';
 import { canDock, canStop, isRunning, statusText } from './vacuumModel';
 
 /** Stops events from reaching the dashboard behind the dialog (page swipes, card gestures). */
@@ -86,6 +86,7 @@ const RobotDialog = ({ robot, cardId, run, selected, onToggleRoom, onClose }) =>
                         <X size={20} aria-hidden="true" />
                     </button>
                 </header>
+                <RobotProblem robot={robot} />
                 <div className="vac-panes">
                     {view && (
                         <div className="vac-view-pane">

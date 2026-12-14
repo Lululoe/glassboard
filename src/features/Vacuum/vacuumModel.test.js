@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { canDock, canStop, consumableLevel, consumableText, formatValue, roomOfSegment, statusText, wideLayout } from './vacuumModel';
+import { canDock, canStop, consumableLevel, consumableText, formatValue, problemText, roomOfSegment, statusText, wideLayout } from './vacuumModel';
 
 describe('vacuum model', () => {
     it('writes values in the units people expect', () => {
@@ -60,5 +60,15 @@ describe('vacuum model', () => {
         expect(statusText({ state: 'idle' })).toBe('Stopped');
         expect(statusText({ state: 'some_new_state' })).toBe('Some new state');
         expect([canStop({ state: 'docked' }), canStop({ state: 'cleaning' }), canDock({ state: 'returning' }), canDock({ state: 'idle' })]).toEqual([false, true, false, true]);
+    });
+});
+
+describe('problemText', () => {
+    it('prefers the problem entity, then the error state', () => {
+        expect(problemText({ state: 'docked', problem: { active: true, message: 'Could not send it home' } })).toBe('Could not send it home');
+        expect(problemText({ state: 'docked', problem: { active: false } })).toBeNull();
+        expect(problemText({ state: 'error', stats: [{ name: 'Error', value: 'Wheel stuck' }] })).toBe('Wheel stuck');
+        expect(problemText({ state: 'error', stats: [{ name: 'Error', value: 'No error' }] })).toBe('');
+        expect(problemText({ state: 'cleaning', stats: [] })).toBeNull();
     });
 });

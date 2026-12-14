@@ -23,8 +23,8 @@ const entries = (list) => (Array.isArray(list) ? list : [])
 /**
  * The settings of a robot, with invalid entries left out.
  * @param {Object} raw - A `vacuum` card, or a robot of a `vacuums` card.
- * @returns {Object} `entity_id`, `name`, `battery`, `progress`, `wetness`, `camera`, `map`,
- *   `stats`, `rooms` and `consumables`.
+ * @returns {Object} `entity_id`, `name`, `battery`, `progress`, `wetness`, `problem`, `camera`,
+ *   `map`, `stats`, `rooms` and `consumables`.
  */
 export function robotSettings(raw) {
     const optional = (id) => (validId(id) ? id : null);
@@ -34,6 +34,7 @@ export function robotSettings(raw) {
         battery: optional(raw?.battery),
         progress: optional(raw?.progress),
         wetness: optional(raw?.wetness),
+        problem: optional(raw?.problem),
         camera: optional(raw?.camera),
         map: optional(raw?.map),
         stats: entries(raw?.stats),
@@ -62,7 +63,7 @@ export function robotsOf(card) {
 export function getVacuumEntityIds() {
     const ids = new Set();
     getAllCards().forEach(card => robotsOf(card).forEach(r => {
-        [r.entity_id, r.battery, r.progress, r.wetness, r.camera, r.map].forEach(id => id && ids.add(id));
+        [r.entity_id, r.battery, r.progress, r.wetness, r.problem, r.camera, r.map].forEach(id => id && ids.add(id));
         r.stats.forEach(s => ids.add(s.entity_id));
         r.consumables.forEach(c => {
             ids.add(c.entity_id);
@@ -89,6 +90,26 @@ function lookUp(cardId, entityId) {
     return { card, robots, robot };
 }
 
+// States of an error sensor that mean all is well, e.g. Valetudo's "No error"
+const NO_ERROR = /^(|no[ _]?error|none|ok|off|unknown|unavailable)$/i;
+
+/**
+ * What a robot's problem entity reports. A binary sensor (e.g. VacIntel's Problem sensor) is a
+ * problem while on, with its `message` attribute as the text; any other entity, such as an error
+ * sensor, is a problem while its state isn't one like "No error", with the state as the text.
+ * @param {Object|null} state - The entity's state from Home Assistant.
+ * @returns {{active: boolean, message: string|null, since: string|null}|null} Null without a state.
+ */
+export function robotProblem(state) {
+    if (!state) return null;
+    const value = String(state.state ?? '');
+    const binary = String(state.entity_id || '').startsWith('binary_sensor.');
+    const active = binary ? value === 'on' : !NO_ERROR.test(value.trim());
+    if (!active) return { active: false, message: null, since: null };
+    const message = binary ? state.attributes?.message || state.attributes?.friendly_name || 'Problem' : value;
+    return { active: true, message: String(message), since: state.last_changed ?? null };
+}
+
 const toNumber = (v) => {
     const n = typeof v === 'string' && v.trim() === '' ? NaN : Number(v);
     return v === null || v === undefined || !Number.isFinite(n) ? null : n;
@@ -100,7 +121,7 @@ const toNumber = (v) => {
  * @returns {Promise<Object>} Its state, controls, stats, rooms and consumables.
  */
 async function robotData(robot) {
-    const ids = new Set([robot.entity_id, robot.battery, robot.progress, robot.wetness,
+    const ids = new Set([robot.entity_id, robot.battery, robot.progress, robot.wetness, robot.problem,
         ...robot.stats.map(s => s.entity_id),
         ...robot.consumables.flatMap(c => [c.entity_id, validId(c.percent) ? c.percent : null])]);
     ids.delete(null);
@@ -137,6 +158,7 @@ async function robotData(robot) {
         progress: robot.progress ? percentOf(robot.progress) : null,
         fan: { value: a.fan_speed ?? null, options: Array.isArray(a.fan_speed_list) ? a.fan_speed_list : [] },
         wetness: robot.wetness ? { value: wet?.state ?? null, options: Array.isArray(wet?.attributes?.options) ? wet.attributes.options : [] } : null,
+        problem: robot.problem ? robotProblem(states[robot.problem]) : null,
         stats,
         rooms: robot.rooms.map(r => ({ name: r.name || r.area, area: r.area, segment: r.segment === undefined ? null : String(r.segment) })),
         consumables: robot.consumables.map((c, index) => {

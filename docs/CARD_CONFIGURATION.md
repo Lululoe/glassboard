@@ -720,6 +720,7 @@ three wide; two and three wide cards can also show the map, all stats and the co
 | `battery` | string | Battery sensor. Defaults to the first battery among `stats`, then the robot's `battery_level` attribute. |
 | `progress` | string | Sensor with the cleaning progress in percent. While cleaning, the bar shows it; otherwise, and without one, it shows the battery. |
 | `wetness` | string | `select.*` entity for mop wetness. Without one, the control is hidden. |
+| `problem` | string | What is wrong with the robot, shown in red on the card and in its details and raised as a sidebar alert until it is gone. A `binary_sensor.*` (e.g. VacIntel's Problem sensor) reports a problem while on, with its `message` attribute as the text; any other entity, such as Valetudo's error sensor, while its state isn't "No error". Without one, the robot's `error` state is used. |
 | `stats` | array | Any number of entities, see below. The first three show on the cards, all of them in the details. |
 | `rooms` | array | Rooms to clean, see below. With fewer than two, the section is hidden. |
 | `consumables` | array | Shown in the details, see below. |
@@ -773,6 +774,7 @@ them; with neither, the details show only stats, consumables and controls.
   entity_id: vacuum.l10s_ultra
   battery: sensor.l10s_ultra_battery_level
   wetness: select.l10s_ultra_water
+  problem: binary_sensor.l10s_ultra_problem
   map: camera.l10s_ultra_map_data
   stats:
     - { entity_id: sensor.l10s_ultra_battery_level, name: Battery }

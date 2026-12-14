@@ -20,4 +20,10 @@ describe('Vacuum notices', () => {
         expect(vacuumNotices([{ name: 'S5', state: 'returning', consumables: [] }]))
             .toEqual([{ level: 'activity', title: 'S5 is returning to its dock' }]);
     });
+
+    it('reports what the problem entity says, even outside the error state', () => {
+        expect(vacuumNotices([{ name: 'S5', state: 'docked', problem: { active: true, message: 'Could not start Bedroom' }, consumables: [] }]))
+            .toEqual([{ level: 'alert', title: 'S5 has a problem: Could not start Bedroom' }]);
+        expect(vacuumNotices([{ name: 'S5', state: 'docked', problem: { active: false, message: null }, consumables: [] }])).toEqual([]);
+    });
 });

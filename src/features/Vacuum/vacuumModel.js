@@ -25,6 +25,19 @@ export function statusText(robot) {
     return robot.state === 'docked' && Number.isFinite(robot.battery) ? `${label} · ${Math.round(robot.battery)}%` : label;
 }
 
+/**
+ * What is wrong with a robot: its problem entity while that reports one, else, while the robot is
+ * in its error state, the first error stat that isn't "No error".
+ * @param {Object} robot - The robot.
+ * @returns {string|null} The problem, `''` for an error without a reason, or null when all is well.
+ */
+export function problemText(robot) {
+    if (robot.problem?.active) return robot.problem.message || '';
+    if (robot.state !== 'error') return null;
+    const reason = robot.stats?.find(s => /error/i.test(String(s.name)) && s.value && !/^no.error$/i.test(String(s.value)));
+    return reason ? String(reason.value) : '';
+}
+
 export const isRunning = (robot) => robot.state === 'cleaning';
 export const canStop = (robot) => ['cleaning', 'paused', 'returning', 'error'].includes(robot.state);
 export const canDock = (robot) => ['cleaning', 'paused', 'idle', 'error'].includes(robot.state);

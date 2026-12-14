@@ -55,6 +55,12 @@ describe('Vacuum cards', () => {
         delete HTMLDialogElement.prototype.close;
     });
 
+    it('shows the robot\'s problem in red until it is gone', async () => {
+        backend([robot({ problem: { active: true, message: 'Main brush jammed', since: null } })]);
+        render(<VacuumCard config={{ id: 'v', entity_id: 'vacuum.robo' }} />);
+        expect(await screen.findByRole('alert')).toHaveTextContent('Main brush jammed');
+    });
+
     it('shows stats, controls and rooms, and starts the picked rooms', async () => {
         backend([robot()]);
         render(<VacuumCard config={{ id: 'v', entity_id: 'vacuum.robo' }} />);

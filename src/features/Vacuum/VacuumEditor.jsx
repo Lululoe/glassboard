@@ -34,6 +34,7 @@ export const VacuumEditor = ({ config, onChange }) => {
                 <EntityPicker label="Battery" domains={['sensor']} value={config.battery} onChange={set('battery')} placeholder="sensor.robo_battery" hint="Shown while the robot has no progress to show." />
                 <EntityPicker label="Progress" domains={['sensor']} value={config.progress} onChange={set('progress')} placeholder="sensor.robo_progress" hint="A percentage. Without one, the bar shows the battery." />
                 <EntityPicker label="Mop wetness" domains={['select', 'input_select']} value={config.wetness} onChange={set('wetness')} placeholder="select.robo_water" hint="A select entity. Without one, the wetness control is hidden." />
+                <EntityPicker label="Problem" domains={['binary_sensor', 'sensor']} value={config.problem} onChange={set('problem')} placeholder="binary_sensor.robo_problem" hint="A problem binary sensor (e.g. VacIntel's) or an error sensor. While it reports a problem, the card shows it in red and the sidebar raises an alert." />
                 <EntityPicker label="Map" domains={['camera', 'image']} value={config.map} onChange={set('map')} placeholder="camera.robo_map_data" hint="A camera entity. Valetudo's map data camera is drawn as a minimal map." />
                 <EntityPicker label="Camera" domains={['camera']} value={config.camera} onChange={set('camera')} placeholder="camera.robo" />
             </Group>

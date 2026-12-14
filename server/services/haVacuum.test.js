@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { setConfig } from '../config.js';
 import { getValidEntityIds } from './homeassistant.js';
 import {
-    handleVacuumRequest, readValetudoMap, resetMapCache, robotSettings, robotsOf, simplifyValetudoMap, vacuumCall,
+    handleVacuumRequest, readValetudoMap, resetMapCache, robotProblem, robotSettings, robotsOf, simplifyValetudoMap, vacuumCall,
 } from './haVacuum.js';
 // Sets the built-in plugins up, which adds the vacuum cards' entities to those the API may read
 import './index.js';
@@ -180,5 +180,27 @@ describe('Home Assistant vacuum endpoints', () => {
         broken.fill(0, broken.length - 40, broken.length - 20);
         expect(readValetudoMap(broken)).toBeNull();
         expect(simplifyValetudoMap({ layers: [], entities: [] })).toMatchObject({ viewBox: [0, 0, 100, 100], segments: [], robot: null, path: '' });
+    });
+});
+
+describe('robotProblem', () => {
+    it('reads a problem binary sensor and its message', () => {
+        expect(robotProblem({ entity_id: 'binary_sensor.robo_problem', state: 'on', attributes: { message: 'Main brush jammed' }, last_changed: '2026-12-14T08:00:00Z' }))
+            .toEqual({ active: true, message: 'Main brush jammed', since: '2026-12-14T08:00:00Z' });
+        expect(robotProblem({ entity_id: 'binary_sensor.robo_problem', state: 'off', attributes: {} }))
+            .toEqual({ active: false, message: null, since: null });
+    });
+
+    it('reads an error sensor, where "No error" means all is well', () => {
+        expect(robotProblem({ entity_id: 'sensor.robo_error', state: 'No error', attributes: {} }).active).toBe(false);
+        expect(robotProblem({ entity_id: 'sensor.robo_error', state: 'unavailable', attributes: {} }).active).toBe(false);
+        expect(robotProblem({ entity_id: 'sensor.robo_error', state: 'Dustbin missing', attributes: {} }))
+            .toEqual({ active: true, message: 'Dustbin missing', since: null });
+        expect(robotProblem(null)).toBeNull();
+    });
+
+    it('keeps a valid problem entity in the settings', () => {
+        expect(robotSettings({ entity_id: 'vacuum.robo', problem: 'binary_sensor.robo_problem' }).problem).toBe('binary_sensor.robo_problem');
+        expect(robotSettings({ entity_id: 'vacuum.robo', problem: 'not an entity' }).problem).toBeNull();
     });
 });

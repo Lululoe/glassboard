@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
-import { Battery, BatteryFull, BatteryLow, BatteryMedium, Droplet, Fan, House, Pause, Play, Square } from 'lucide-react';
-import { capitalize, canDock, canStop, consumableLevel, consumableText, formatValue, isRunning } from './vacuumModel';
+import { Battery, BatteryFull, BatteryLow, BatteryMedium, CircleAlert, Droplet, Fan, House, Pause, Play, Square } from 'lucide-react';
+import { capitalize, canDock, canStop, consumableLevel, consumableText, formatValue, isRunning, problemText } from './vacuumModel';
 
 const CONFIRM_MS = 4000;
 
@@ -71,6 +71,23 @@ export const RobotButtons = ({ robots, onStart, onStop, onDock, suffix = '' }) =
 };
 
 /**
+ * A red line with what is wrong with the robot. It stays until the problem is gone.
+ * @param {Object} props
+ * @param {Object} props.robot - The robot.
+ * @returns {JSX.Element|null} The line, or nothing when all is well.
+ */
+export const RobotProblem = ({ robot }) => {
+    const problem = problemText(robot);
+    if (problem === null) return null;
+    return (
+        <div className="vac-problem" role="alert">
+            <CircleAlert size={16} aria-hidden="true" />
+            <span>{problem || 'The robot reports an error'}</span>
+        </div>
+    );
+};
+
+/**
  * Stats and the bar: progress while cleaning, if the robot reports it, and the battery otherwise.
  * @param {Object} props
  * @param {Object} props.robot - The robot.
@@ -84,6 +101,7 @@ export const RobotStatus = ({ robot }) => {
     const width = showProgress ? robot.progress : (robot.battery ?? 0);
     return (
         <>
+            <RobotProblem robot={robot} />
             {stats.length > 0 && (
                 <div className="vac-stats">
                     {stats.slice(0, 3).map((s, i) => (

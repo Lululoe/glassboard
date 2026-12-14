@@ -3,21 +3,21 @@
  * the data the card already shows to its notices, so the rules can be tested without rendering it.
  * It returns a list, which is empty when there is nothing to tell.
  */
-import { consumableLevel } from './vacuumModel';
+import { consumableLevel, problemText } from './vacuumModel';
 import { plural } from '../../lib/format';
 
 /**
- * Vacuum and Multiple Vacuums: robots with an error, parts that need replacing, and robots
- * that are cleaning.
+ * Vacuum and Multiple Vacuums: robots with a problem (their problem entity, or the error state),
+ * parts that need replacing, and robots that are cleaning.
  * @param {Array<Object>} robots - The robots, as the vacuum cards load them.
  * @returns {Array<Object>} The notices.
  */
 export function vacuumNotices(robots) {
     const notices = [];
     robots.forEach((robot) => {
-        if (robot.state === 'error') {
-            const reason = robot.stats?.find(s => /error/i.test(String(s.name)) && s.value && !/^no.error$/i.test(String(s.value)));
-            notices.push({ level: 'alert', title: `${robot.name} has a problem${reason ? `: ${reason.value}` : ''}` });
+        const problem = problemText(robot);
+        if (problem !== null) {
+            notices.push({ level: 'alert', title: `${robot.name} has a problem${problem ? `: ${problem}` : ''}` });
         }
         const worn = (robot.consumables || []).filter(c => consumableLevel(c).level !== 'ok');
         if (worn.length > 0) {
